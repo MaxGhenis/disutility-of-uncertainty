@@ -43,15 +43,19 @@ def _generate_empirical_section(cal, prefs):
     quintiles_with_dwl = []
     for q in quintiles_raw:
         per_worker_dwl = cal.per_worker_dwl(
-            prefs.frisch_elasticity, sigma,
-            tau=q["mean_mtr"], earnings=q["mean_earnings"],
+            prefs.frisch_elasticity,
+            sigma,
+            tau=q["mean_mtr"],
+            earnings=q["mean_earnings"],
         )
         quintile_total_dwl = per_worker_dwl * q["weighted_workers"]
-        quintiles_with_dwl.append({
-            **q,
-            "per_worker_dwl": per_worker_dwl,
-            "quintile_total_dwl": quintile_total_dwl,
-        })
+        quintiles_with_dwl.append(
+            {
+                **q,
+                "per_worker_dwl": per_worker_dwl,
+                "quintile_total_dwl": quintile_total_dwl,
+            }
+        )
 
     quintile_dwl_sum = sum(q["quintile_total_dwl"] for q in quintiles_with_dwl)
     for q in quintiles_with_dwl:
@@ -65,9 +69,10 @@ def _generate_empirical_section(cal, prefs):
     )
 
     # Stylized baseline comparison
-    stylized_dwl = cal.per_worker_dwl(
-        prefs.frisch_elasticity, sigma
-    ) * stats["total_weighted_workers"]
+    stylized_dwl = (
+        cal.per_worker_dwl(prefs.frisch_elasticity, sigma)
+        * stats["total_weighted_workers"]
+    )
 
     return {
         "mtr_distribution": stats,

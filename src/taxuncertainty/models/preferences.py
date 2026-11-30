@@ -3,6 +3,7 @@
 Provides utility function specifications used in labor supply and DWL calculations.
 """
 
+
 class QuasilinearIsoelastic:
     """Quasilinear utility with isoelastic labor disutility.
 

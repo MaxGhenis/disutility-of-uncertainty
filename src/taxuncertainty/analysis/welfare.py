@@ -55,7 +55,9 @@ class PopulationWelfare:
             np.sum(0.5 * eps * annual_earnings * misperception_std**2 / (1 - tax_rates))
         )
 
-    def weighted_total_dwl(self, annual_earnings, tax_rates, weights, misperception_std, prefs):
+    def weighted_total_dwl(
+        self, annual_earnings, tax_rates, weights, misperception_std, prefs
+    ):
         """Weighted sum of expected DWL using annual earnings directly.
 
         Unlike ``total_dwl`` (which takes hourly wages), this method accepts
@@ -88,7 +90,9 @@ class PopulationWelfare:
         tax_rates = np.asarray(tax_rates, dtype=float)
         weights = np.asarray(weights, dtype=float)
         eps = prefs.frisch_elasticity
-        per_worker = 0.5 * eps * annual_earnings * misperception_std**2 / (1 - tax_rates)
+        per_worker = (
+            0.5 * eps * annual_earnings * misperception_std**2 / (1 - tax_rates)
+        )
         return float(np.sum(weights * per_worker))
 
     def total_dwl_analytical(
@@ -120,5 +124,7 @@ class PopulationWelfare:
             return 0.0
         eps = prefs.frisch_elasticity
         annual_earnings = mean_wage * STANDARD_ANNUAL_HOURS
-        per_worker = 0.5 * eps * annual_earnings * misperception_std**2 / (1 - mean_tax_rate)
+        per_worker = (
+            0.5 * eps * annual_earnings * misperception_std**2 / (1 - mean_tax_rate)
+        )
         return n_workers * per_worker

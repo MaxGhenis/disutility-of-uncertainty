@@ -124,9 +124,7 @@ class EmpiricalMTR:
             n_observations, total_weighted_workers, mean_earnings.
         """
         w_mean = float(np.average(self._mtr, weights=self._weights))
-        w_var = float(
-            np.average((self._mtr - w_mean) ** 2, weights=self._weights)
-        )
+        w_var = float(np.average((self._mtr - w_mean) ** 2, weights=self._weights))
         percentiles = {
             f"p{p}": _weighted_percentile(self._mtr, self._weights, p)
             for p in (10, 25, 50, 75, 90)
