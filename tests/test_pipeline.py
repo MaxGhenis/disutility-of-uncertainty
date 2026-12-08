@@ -1,10 +1,12 @@
 """Tests for the results pipeline — TDD: written before implementation."""
 
 import json
+import sys
+from types import ModuleType
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
-from unittest.mock import patch, MagicMock
 
 from taxuncertainty.pipeline import generate_results, _generate_empirical_section
 from taxuncertainty.results import Results
@@ -73,7 +75,13 @@ class TestPipeline:
         assert isinstance(data, dict)
 
     def test_results_contain_required_keys(self, results_data):
-        for key in ["baseline", "sensitivity", "optimal_tax", "parameters", "empirical"]:
+        for key in [
+            "baseline",
+            "sensitivity",
+            "optimal_tax",
+            "parameters",
+            "empirical",
+        ]:
             assert key in results_data, f"Missing key: {key}"
 
     def test_baseline_has_required_fields(self, results_data):
@@ -102,8 +110,13 @@ class TestPipeline:
 class TestEmpiricalSection:
     def test_empirical_has_required_keys(self, results_data):
         emp = results_data["empirical"]
-        for key in ["mtr_distribution", "aggregate_dwl", "aggregate_dwl_billions",
-                     "quintiles", "comparison"]:
+        for key in [
+            "mtr_distribution",
+            "aggregate_dwl",
+            "aggregate_dwl_billions",
+            "quintiles",
+            "comparison",
+        ]:
             assert key in emp, f"Missing empirical key: {key}"
 
     def test_mtr_distribution_stats(self, results_data):
@@ -132,11 +145,13 @@ class TestGenerateEmpiricalSection:
         """Create a mock Microsimulation with realistic test data."""
         n = 100
         rng = np.random.default_rng(42)
-        ages = np.concatenate([
-            rng.integers(0, 17, size=20),
-            rng.integers(18, 64, size=60),
-            rng.integers(65, 90, size=20),
-        ]).astype(np.float32)
+        ages = np.concatenate(
+            [
+                rng.integers(0, 17, size=20),
+                rng.integers(18, 64, size=60),
+                rng.integers(65, 90, size=20),
+            ]
+        ).astype(np.float32)
         emp_inc = np.zeros(n, dtype=np.float32)
         emp_inc[20:75] = rng.lognormal(10.5, 0.8, size=55).astype(np.float32)
         mtr = np.zeros(n, dtype=np.float32)
@@ -160,15 +175,18 @@ class TestGenerateEmpiricalSection:
         sim.calculate = mock_calculate
         return sim
 
-    def test_generates_valid_structure(self, tmp_path):
+    @pytest.fixture
+    def mock_policyengine(self, monkeypatch):
+        policyengine_us = ModuleType("policyengine_us")
+        policyengine_us.Microsimulation = MagicMock(return_value=self._make_mock_sim())
+        monkeypatch.setitem(sys.modules, "policyengine_us", policyengine_us)
+
+    def test_generates_valid_structure(self, tmp_path, mock_policyengine):
         cal = Calibration()
         prefs = QuasilinearIsoelastic(
             psi=cal.PSI, frisch_elasticity=cal.FRISCH_ELASTICITY_CENTRAL
         )
-        with (
-            patch("policyengine_us.Microsimulation", return_value=self._make_mock_sim()),
-            patch("taxuncertainty.analysis.empirical.CACHE_DIR", tmp_path),
-        ):
+        with patch("taxuncertainty.analysis.empirical.CACHE_DIR", tmp_path):
             result = _generate_empirical_section(cal, prefs)
 
         assert "mtr_distribution" in result
@@ -179,15 +197,12 @@ class TestGenerateEmpiricalSection:
         assert result["aggregate_dwl"] > 0
         assert len(result["quintiles"]) == 5
 
-    def test_quintile_shares_sum_to_one(self, tmp_path):
+    def test_quintile_shares_sum_to_one(self, tmp_path, mock_policyengine):
         cal = Calibration()
         prefs = QuasilinearIsoelastic(
             psi=cal.PSI, frisch_elasticity=cal.FRISCH_ELASTICITY_CENTRAL
         )
-        with (
-            patch("policyengine_us.Microsimulation", return_value=self._make_mock_sim()),
-            patch("taxuncertainty.analysis.empirical.CACHE_DIR", tmp_path),
-        ):
+        with patch("taxuncertainty.analysis.empirical.CACHE_DIR", tmp_path):
             result = _generate_empirical_section(cal, prefs)
 
         shares = [q["share_of_total_dwl"] for q in result["quintiles"]]

@@ -160,7 +160,9 @@ class TestTaylorAtSensitivityExtremes:
         prefs = QuasilinearIsoelastic(psi=1.0, frisch_elasticity=0.50)
         w, tau, sigma = 27.50, 0.43, 0.15
         approx = labor.expected_dwl_approx(w, tau, sigma, prefs)
-        mc = labor.expected_dwl_monte_carlo(w, tau, sigma, prefs, n_draws=500_000, seed=42)
+        mc = labor.expected_dwl_monte_carlo(
+            w, tau, sigma, prefs, n_draws=500_000, seed=42
+        )
         assert approx == pytest.approx(mc, rel=0.05)
 
     def test_approx_within_3pct_at_baseline(self):
@@ -168,7 +170,9 @@ class TestTaylorAtSensitivityExtremes:
         prefs = QuasilinearIsoelastic(psi=1.0, frisch_elasticity=0.33)
         w, tau, sigma = 27.50, 0.30, 0.12
         approx = labor.expected_dwl_approx(w, tau, sigma, prefs)
-        mc = labor.expected_dwl_monte_carlo(w, tau, sigma, prefs, n_draws=500_000, seed=42)
+        mc = labor.expected_dwl_monte_carlo(
+            w, tau, sigma, prefs, n_draws=500_000, seed=42
+        )
         assert approx == pytest.approx(mc, rel=0.03)
 
 

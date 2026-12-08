@@ -1,8 +1,12 @@
 """Tests for empirical MTR distribution module."""
 
-import pytest
+import sys
+from types import ModuleType
+from unittest.mock import MagicMock, patch
+
 import numpy as np
-from unittest.mock import patch, MagicMock
+import pytest
+
 from taxuncertainty.analysis.empirical import EmpiricalMTR
 
 
@@ -19,11 +23,13 @@ def _make_mock_sim():
     rng = np.random.default_rng(42)
 
     # Mix of ages: some children, working-age, elderly
-    ages = np.concatenate([
-        rng.integers(0, 17, size=20),      # children
-        rng.integers(18, 64, size=60),      # working-age
-        rng.integers(65, 90, size=20),      # elderly
-    ]).astype(np.float32)
+    ages = np.concatenate(
+        [
+            rng.integers(0, 17, size=20),  # children
+            rng.integers(18, 64, size=60),  # working-age
+            rng.integers(65, 90, size=20),  # elderly
+        ]
+    ).astype(np.float32)
 
     # Employment income: zero for children/some elderly, positive for workers
     emp_inc = np.zeros(n, dtype=np.float32)
@@ -32,9 +38,9 @@ def _make_mock_sim():
     # MTRs: mostly 0.15-0.45, with some extreme values
     mtr = np.zeros(n, dtype=np.float32)
     mtr[20:75] = rng.normal(0.30, 0.10, size=55).astype(np.float32)
-    mtr[25] = -0.5   # benefit cliff (negative MTR)
-    mtr[30] = 1.5    # extreme benefit phase-out
-    mtr[35] = 2.0    # another extreme
+    mtr[25] = -0.5  # benefit cliff (negative MTR)
+    mtr[30] = 1.5  # extreme benefit phase-out
+    mtr[35] = 2.0  # another extreme
 
     weights = rng.uniform(500, 3000, size=n).astype(np.float32)
 
@@ -57,11 +63,14 @@ class TestEmpiricalMTRMocked:
     """Tests using mocked PolicyEngine data."""
 
     @pytest.fixture
-    def empirical(self, tmp_path):
-        with (
-            patch("policyengine_us.Microsimulation", return_value=_make_mock_sim()),
-            patch("taxuncertainty.analysis.empirical.CACHE_DIR", tmp_path),
-        ):
+    def mock_policyengine(self, monkeypatch):
+        policyengine_us = ModuleType("policyengine_us")
+        policyengine_us.Microsimulation = MagicMock(return_value=_make_mock_sim())
+        monkeypatch.setitem(sys.modules, "policyengine_us", policyengine_us)
+
+    @pytest.fixture
+    def empirical(self, tmp_path, mock_policyengine):
+        with patch("taxuncertainty.analysis.empirical.CACHE_DIR", tmp_path):
             return EmpiricalMTR(year=2024, cache=False)
 
     def test_filters_to_working_age_earners(self, empirical):
@@ -81,8 +90,16 @@ class TestEmpiricalMTRMocked:
     def test_summary_stats_keys(self, empirical):
         stats = empirical.summary_stats()
         expected_keys = {
-            "weighted_mean", "weighted_std", "p10", "p25", "p50", "p75", "p90",
-            "n_observations", "total_weighted_workers", "mean_earnings",
+            "weighted_mean",
+            "weighted_std",
+            "p10",
+            "p25",
+            "p50",
+            "p75",
+            "p90",
+            "n_observations",
+            "total_weighted_workers",
+            "mean_earnings",
         }
         assert set(stats.keys()) == expected_keys
 
@@ -105,17 +122,14 @@ class TestEmpiricalMTRMocked:
         deciles = empirical.decile_results()
         assert len(deciles) == 10
 
-    def test_cache_roundtrip(self, tmp_path):
+    def test_cache_roundtrip(self, tmp_path, monkeypatch, mock_policyengine):
         """Cached results should match original."""
-        with (
-            patch("policyengine_us.Microsimulation", return_value=_make_mock_sim()),
-            patch("taxuncertainty.analysis.empirical.CACHE_DIR", tmp_path),
-        ):
+        with patch("taxuncertainty.analysis.empirical.CACHE_DIR", tmp_path):
             e1 = EmpiricalMTR(year=2024, cache=True)
             stats1 = e1.summary_stats()
 
-        # Load from cache (don't mock Microsimulation -- it shouldn't be called)
-        with patch("taxuncertainty.analysis.empirical.CACHE_DIR", tmp_path):
+            # Cached results must load without importing PolicyEngine.
+            monkeypatch.setitem(sys.modules, "policyengine_us", None)
             e2 = EmpiricalMTR(year=2024, cache=True)
             stats2 = e2.summary_stats()
 
@@ -129,10 +143,12 @@ class TestEmpiricalMTRIntegration:
 
     @pytest.fixture(scope="class")
     def empirical(self, tmp_path_factory):
+        pytest.importorskip(
+            "policyengine_us",
+            reason="integration tests require policyengine-us and its default dataset",
+        )
         cache_dir = tmp_path_factory.mktemp("pe_cache")
-        with patch(
-            "taxuncertainty.analysis.empirical.CACHE_DIR", cache_dir
-        ):
+        with patch("taxuncertainty.analysis.empirical.CACHE_DIR", cache_dir):
             return EmpiricalMTR(year=2024, cache=True)
 
     def test_weighted_mean_mtr_near_cbo(self, empirical):
