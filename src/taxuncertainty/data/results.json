@@ -2,7 +2,7 @@
   "schema_version": 2,
   "status": "illustrative scenarios and a conditional national aggregation; not an identified national welfare estimate",
   "provenance": {
-    "model_source_sha256": "20533be15710d4e1add2b18a68eef25f2d3c13d33f81d9942f828cf5ad4975a7",
+    "model_source_sha256": "b64a6436a2438b4560cf79744064b5acfa6dc477c820b68f559599f53821f6b4",
     "method": "deterministic Gauss-Legendre quadrature with explicit censoring atoms",
     "quadrature_order": 256,
     "seed": 42,
@@ -220,7 +220,11 @@
             0.8
           ],
           "social_weights": "equal",
-          "grid_resolution": 0.000125
+          "grid_resolution": 0.000125,
+          "tied_rates": [
+            0.0,
+            0.0
+          ]
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -253,7 +257,11 @@
             0.8
           ],
           "social_weights": "equal",
-          "grid_resolution": 0.000125
+          "grid_resolution": 0.000125,
+          "tied_rates": [
+            0.0,
+            0.0
+          ]
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -286,7 +294,11 @@
             0.8
           ],
           "social_weights": "equal",
-          "grid_resolution": 0.000125
+          "grid_resolution": 0.000125,
+          "tied_rates": [
+            0.0,
+            0.0
+          ]
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -319,7 +331,11 @@
             0.8
           ],
           "social_weights": "equal",
-          "grid_resolution": 0.000125
+          "grid_resolution": 0.000125,
+          "tied_rates": [
+            0.0,
+            0.0
+          ]
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -352,7 +368,11 @@
             0.8
           ],
           "social_weights": "equal",
-          "grid_resolution": 0.000125
+          "grid_resolution": 0.000125,
+          "tied_rates": [
+            0.0,
+            0.0
+          ]
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -377,15 +397,19 @@
         "id": "underestimate_1",
         "label": "Certain -1 pp",
         "optimum": {
-          "tax_rate": 0.0095,
+          "tax_rate": 0.0,
           "welfare": 48036.616405196284,
-          "at_boundary": false,
+          "at_boundary": true,
           "search_range": [
             0.0,
             0.8
           ],
           "social_weights": "equal",
-          "grid_resolution": 0.000125
+          "grid_resolution": 0.000125,
+          "tied_rates": [
+            0.0,
+            0.01
+          ]
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -420,7 +444,11 @@
             0.8
           ],
           "social_weights": "inverse_wage",
-          "grid_resolution": 0.0002500000000000002
+          "grid_resolution": 0.0002500000000000002,
+          "tied_rates": [
+            0.44525000000000003,
+            0.44525000000000003
+          ]
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -453,7 +481,11 @@
             0.8
           ],
           "social_weights": "inverse_wage",
-          "grid_resolution": 0.0002500000000000002
+          "grid_resolution": 0.0002500000000000002,
+          "tied_rates": [
+            0.42925,
+            0.42925
+          ]
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -486,7 +518,11 @@
             0.8
           ],
           "social_weights": "inverse_wage",
-          "grid_resolution": 0.0002500000000000002
+          "grid_resolution": 0.0002500000000000002,
+          "tied_rates": [
+            0.45625000000000004,
+            0.45625000000000004
+          ]
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -519,7 +555,11 @@
             0.8
           ],
           "social_weights": "inverse_wage",
-          "grid_resolution": 0.0002500000000000002
+          "grid_resolution": 0.0002500000000000002,
+          "tied_rates": [
+            0.485,
+            0.485
+          ]
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -552,7 +592,11 @@
             0.8
           ],
           "social_weights": "inverse_wage",
-          "grid_resolution": 0.0002500000000000002
+          "grid_resolution": 0.0002500000000000002,
+          "tied_rates": [
+            0.40475000000000005,
+            0.40475000000000005
+          ]
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -585,7 +629,11 @@
             0.8
           ],
           "social_weights": "inverse_wage",
-          "grid_resolution": 0.0002500000000000002
+          "grid_resolution": 0.0002500000000000002,
+          "tied_rates": [
+            0.45375,
+            0.45375
+          ]
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -2028,11 +2076,11 @@
   ],
   "household_fixture": {
     "status": "executed household model; finite grid, no population estimate",
-    "artifact_sha256": "eb821d6af832a4585a9ed8d246b479349a374719260c0c6d8112dccf27f37da3",
+    "artifact_sha256": "a2b8f9467cbc49df27153793806837864a683fd6d06e2ab686445dc8b8e4d746",
     "package_versions": {
-      "policyengine": "5.3.0",
-      "policyengine-us": "1.764.6",
-      "policyengine-core": "3.30.1",
+      "policyengine": "6.31.4",
+      "policyengine-us": "2.230.2",
+      "policyengine-core": "3.49.22",
       "numpy": "2.5.2"
     },
     "configuration": {
@@ -2065,6 +2113,9 @@
       "reform": {
         "gov.simulation.include_health_benefits_in_net_income": false
       },
+      "spm": {
+        "geography_kind": "national"
+      },
       "spm_unit": {},
       "tax_unit": {
         "filing_status": "SINGLE"
@@ -2084,15 +2135,15 @@
     "selected_outcomes": [
       {
         "earnings": 0,
-        "net_income": 3495.0
+        "net_income": 0.0
       },
       {
         "earnings": 25000,
-        "net_income": 22047.5
+        "net_income": 28132.3203125
       },
       {
         "earnings": 50000,
-        "net_income": 42159.0
+        "net_income": 44928.8203125
       },
       {
         "earnings": 100000,
@@ -2113,6 +2164,7 @@
       "name": "populace_us_2024",
       "uri": "hf://policyengine/populace-us/populace_us_2024.h5@populace-us-2024-buildp-sparse-rmloss100-cae8640-20260728T011454Z",
       "sha256": "48b9d479fb4fd1c3537f9383ce4697d130b6f618658409d74f6233c43b994c7e",
+      "build_id": "populace-us-2024-buildp-sparse-rmloss100-cae8640-20260728T011454Z",
       "marginal_tax_rate_settings": {
         "adults": 10,
         "default_adults": 2,
@@ -2128,6 +2180,7 @@
       "total_earnings": 0.0,
       "weighted_workers": 0.0
     },
+    "microdata_extracted_at_utc": "2026-09-27T13:01:59.998449+00:00",
     "records_sha256": "b1ef5aa7b8ef0664f94d7b2d473940e70879310c287b0830f5c24bcf7cdc5409",
     "assumptions": {
       "budget": "locally linear with slope one minus each person's PolicyEngine marginal tax rate; observed earnings (employment plus positive self-employment income) are informed earnings",

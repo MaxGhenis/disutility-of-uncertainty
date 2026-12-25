@@ -2,7 +2,8 @@
 
 This adapter performs no population aggregation and does not extract statutory
 breakpoints. ``household_net_income`` includes valued noncash benefits such as
-SNAP. Health benefits and health costs are explicitly excluded here. Therefore
+SNAP. Health benefits and health costs are explicitly excluded here, while the
+premium tax credit counts as the refundable tax credit it is. Therefore
 earnings minus net income is an accounting residual for this outcome measure,
 not a complete government budget score (in particular, health costs are omitted).
 """
@@ -21,6 +22,9 @@ from taxuncertainty.models.schedules import GridBudget
 SCHEMA_VERSION = 1
 HEALTH_PARAMETER = "gov.simulation.include_health_benefits_in_net_income"
 MEASURE = "household_net_income"
+# The wrapper also returns poverty status, whose threshold needs a location.
+# No county is assumed here, and net income does not use the threshold.
+SPM_THRESHOLD = {"geography_kind": "national"}
 
 
 def _canonical_json(value):
@@ -226,6 +230,7 @@ def sample_us_household_budget(
                 "household": household,
                 "spm_unit": spm_unit or {},
                 "reform": {HEALTH_PARAMETER: False},
+                "spm": SPM_THRESHOLD,
                 "extra_variables": [
                     "household_health_benefits",
                     "household_health_costs",
@@ -267,7 +272,8 @@ def sample_us_household_budget(
             "net_income_measure": MEASURE,
             "income_measure_scope": (
                 "Includes model-valued noncash benefits such as SNAP and housing; "
-                "excludes health benefits and health costs explicitly."
+                "excludes health benefits and health costs explicitly. The "
+                "premium tax credit is a refundable tax credit and is included."
             ),
             "fiscal_scope": (
                 "Earnings minus this net-income measure is an accounting residual, "

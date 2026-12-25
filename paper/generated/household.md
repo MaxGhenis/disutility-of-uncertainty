@@ -2,9 +2,9 @@
 
 | Earnings | Household net income |
 |---|---:|
-| 0.00 | 3,495.00 |
-| 25,000.00 | 22,047.50 |
-| 50,000.00 | 42,159.00 |
+| 0.00 | 0.00 |
+| 25,000.00 | 28,132.32 |
+| 50,000.00 | 44,928.82 |
 | 100,000.00 | 78,509.00 |
 
-: Selected actual PolicyEngine outcomes for the specified 2024 Texas household, in dollars. Health benefits are excluded; some other noncash benefits are included. {#tbl-household}
+: Selected actual PolicyEngine outcomes for the specified 2024 Texas household, in dollars. Health benefits are excluded; the premium tax credit and some other noncash benefits are included. {#tbl-household}

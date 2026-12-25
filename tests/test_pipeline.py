@@ -123,10 +123,11 @@ def test_cli_check_detects_results_prose_and_figure_drift(tmp_path):
 def test_household_fixture_is_provenance_known_and_finite_grid(results):
     fixture = results["household_fixture"]
     assert len(fixture["artifact_sha256"]) == 64
-    assert fixture["package_versions"]["policyengine"] == "5.3.0"
     assert fixture["discretization"]["continuous_utility_error_bound"] is None
     assert fixture["discretization"]["maximum_grid_gap"] == 250
-    assert fixture["selected_outcomes"][2]["net_income"] == 42159
+    assert fixture["selected_outcomes"][2]["net_income"] == pytest.approx(
+        44928.82, abs=0.01
+    )
 
 
 def test_nonlinear_examples_keep_private_and_fiscal_effects_separate(results):

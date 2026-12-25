@@ -7,7 +7,8 @@ retired clipped-MTR calculation (``analysis.empirical``) with these rules:
 - Each person's marginal tax rate, as computed by PolicyEngine, is the slope
   of a locally linear budget; observed earnings are their informed earnings.
   PolicyEngine's ``marginal_tax_rate`` is one minus the change in household
-  net income (health benefits excluded) per dollar of added earnings, when
+  net income per dollar of added earnings (excluding Medicaid and other
+  health benefits, but counting the premium tax credit), when
   the person's earnings rise by the ``marginal_tax_rate_delta`` parameter
   ($1,000), split between wages and
   self-employment in proportion to their positive amounts
@@ -28,6 +29,9 @@ retired clipped-MTR calculation (``analysis.empirical``) with these rules:
   earnings; a negative rate lies below the default perceived-rate bounds.
   A sensitivity variant removes the lower belief bound for every worker,
   which lets negative-rate workers enter.
+- Households are independent in PolicyEngine, so the extraction runs them in
+  closed parts that need far less memory than one national run. Each part's
+  inputs, weights and earnings ranks must equal the national calculation's.
 - Zero-weight records carry no population mass and are dropped before any
   weighted statistic.
 - Every group total is a sum of per-person amounts, so quintile and band
@@ -44,7 +48,9 @@ extra installed to rebuild ``data/national_estimate.json``.
 import argparse
 import hashlib
 import json
+import multiprocessing
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -430,7 +436,15 @@ RAW_VARIABLES = (
     "person_weight",
     "age",
     "adult_earnings_index",
+    "marginal_tax_rate_computed",
 )
+# Read once for everyone, then compared with every part's own calculation.
+NATIONAL_VARIABLES = tuple(
+    name
+    for name in RAW_VARIABLES
+    if name not in ("marginal_tax_rate", "marginal_tax_rate_computed")
+)
+HOUSEHOLDS_PER_PART = 5_000
 
 
 def total_earnings(raw):
@@ -447,49 +461,193 @@ def total_earnings(raw):
     )
 
 
-def _simulate(year):
+def eligible_earners(raw):
+    """People of working age with positive total earnings."""
+    return (raw["age"] >= MIN_AGE) & (raw["age"] <= MAX_AGE) & (total_earnings(raw) > 0)
+
+
+def plan_parts(household, adult_rank, eligible, size=HOUSEHOLDS_PER_PART):
+    """Split the households with an eligible earner into closed parts.
+
+    PolicyEngine finds a marginal rate by raising one adult's earnings in
+    every household and re-simulating, once per adult rank. Households are
+    independent, so each part can stop at the highest rank that its own
+    eligible earners hold. Sorting households by that rank keeps the few that
+    need many re-simulations together.
+
+    Returns ``(household ids, highest rank)`` for each part. Every household
+    with an eligible earner is in exactly one part.
+    """
+    if size < 1:
+        raise ValueError("a part needs at least one household")
+    ids, inverse = np.unique(np.asarray(household)[eligible], return_inverse=True)
+    needed = np.zeros(len(ids), dtype=int)
+    np.maximum.at(needed, inverse, np.asarray(adult_rank)[eligible].astype(int))
+    if np.any(needed < 1):
+        raise ValueError("every eligible earner needs an adult earnings rank")
+    order = np.lexsort((ids, needed))
+    return [
+        (ids[chunk], int(needed[chunk].max()))
+        for chunk in (order[i : i + size] for i in range(0, len(order), size))
+    ]
+
+
+def combine_parts(national, parts):
+    """Put each part's marginal rates back into national person order.
+
+    ``national`` and every part map variable names to person arrays, with
+    ``person_id``. The parts' inputs, weights and adult ranks must equal the
+    national calculation exactly, which shows that dividing the population
+    changed nothing they depend on. People outside every part keep a rate of
+    zero and ``marginal_tax_rate_computed`` false.
+    """
+    order = np.argsort(national["person_id"], kind="stable")
+    sorted_ids = national["person_id"][order]
+    if np.any(sorted_ids[1:] == sorted_ids[:-1]):
+        raise ValueError("national person ids are not unique")
+    raw = {name: national[name].copy() for name in NATIONAL_VARIABLES}
+    rate = np.zeros(len(order))
+    computed = np.zeros(len(order))
+    seen = np.zeros(len(order), dtype=bool)
+    for part in parts:
+        found = np.searchsorted(sorted_ids, part["person_id"])
+        if np.any(found == len(order)) or np.any(
+            sorted_ids[found] != part["person_id"]
+        ):
+            raise ValueError("a part holds a person the national file does not")
+        rows = order[found]
+        if len(np.unique(rows)) != len(rows) or seen[rows].any():
+            raise ValueError("a person is in more than one part")
+        seen[rows] = True
+        for name in NATIONAL_VARIABLES:
+            if not np.array_equal(raw[name][rows], part[name]):
+                raise ValueError(f"{name} differs between a part and the nation")
+        rate[rows] = part["marginal_tax_rate"]
+        computed[rows] = part["marginal_tax_rate_computed"]
+    if np.any(eligible_earners(raw) & ~seen):
+        raise ValueError("an eligible earner is in no part")
+    return {**raw, "marginal_tax_rate": rate, "marginal_tax_rate_computed": computed}
+
+
+def _microsimulation(year, households=None):
+    """The managed microsimulation, for everyone or a closed set of households.
+
+    The dataset is already in ``year``'s terms, so no later year is projected.
+    """
     import policyengine as pe
+    from policyengine.core.scoping_strategy import RowFilterStrategy
 
-    sim = pe.us.managed_microsimulation()
-
-    def values(name):
-        return np.asarray(sim.calculate(name, year).values, dtype=float)
-
-    default_adults = int(
-        sim.tax_benefit_system.parameters(year).simulation.marginal_tax_rate_adults
-    )
-    age = values("age")
-    earnings = total_earnings(
-        {
-            name: values(name)
-            for name in (
-                "employment_income",
-                "self_employment_income",
-                "sstb_self_employment_income",
-            )
-        }
-    )
-    eligible = (age >= MIN_AGE) & (age <= MAX_AGE) & (earnings > 0)
-    needed = int(values("adult_earnings_index")[eligible].max())
-    if needed > default_adults:
-        # Compute marginal rates for every eligible earner, not only the two
-        # highest-earning adults per household.
-        sim.apply_reform(
-            {
-                "simulation.marginal_tax_rate_adults": {
-                    f"{year}-01-01.{year}-12-31": needed
-                }
-            }
+    options = {"dataset_end_year": year}
+    if households is not None:
+        options["scoping_strategy"] = RowFilterStrategy(
+            variable_name="household_id",
+            variable_value=[int(i) for i in households],
         )
+    return pe.us.managed_microsimulation(**options)
+
+
+def _person_values(sim, names, year):
+    out = {
+        name: np.asarray(sim.calculate(name, year).values, dtype=float)
+        for name in names
+    }
+    out["person_id"] = np.asarray(sim.calculate("person_id", year).values).astype(int)
+    return out
+
+
+def _simulate_nation(year):
+    """Everything but marginal rates, for everyone, with the data bundle."""
+    sim = _microsimulation(year)
+    national = _person_values(sim, NATIONAL_VARIABLES, year)
+    national["household_id"] = np.asarray(
+        sim.calculate("household_id", year, map_to="person").values
+    ).astype(int)
     settings = sim.tax_benefit_system.parameters(year).simulation
-    raw = {name: values(name) for name in RAW_VARIABLES}
     bundle = json.loads(json.dumps(sim.policyengine_bundle, default=str))
     bundle["marginal_tax_rate_settings"] = {
-        "adults": int(settings.marginal_tax_rate_adults),
-        "default_adults": default_adults,
+        "default_adults": int(settings.marginal_tax_rate_adults),
         "delta": float(settings.marginal_tax_rate_delta),
     }
-    return raw, bundle
+    return national, bundle
+
+
+def _simulate_part(year, households, adults):
+    """Marginal rates for the ``adults`` highest earners in each household."""
+    sim = _microsimulation(year, households)
+    sim.apply_reform(
+        {"simulation.marginal_tax_rate_adults": {f"{year}-01-01.{year}-12-31": adults}}
+    )
+    return _person_values(sim, RAW_VARIABLES, year)
+
+
+def _part_path(directory, provenance, bundle, year, households, adults):
+    """Name a stored part after everything that determines its contents."""
+    key = {
+        "adults": adults,
+        "dataset_sha256": bundle["runtime_dataset_sha256"],
+        "households_sha256": hashlib.sha256(
+            np.asarray(households, dtype="<i8").tobytes()
+        ).hexdigest(),
+        "package_versions": provenance["package_versions"],
+        "variables": list(RAW_VARIABLES),
+        "year": year,
+    }
+    digest = hashlib.sha256(_canonical(key).encode()).hexdigest()
+    return Path(directory) / f"part-{digest[:24]}.npz"
+
+
+def _in_new_process(function, *args):
+    """Run one simulation in its own process, which gives all its memory back."""
+    context = multiprocessing.get_context("spawn")
+    with ProcessPoolExecutor(max_workers=1, mp_context=context) as pool:
+        return pool.submit(function, *args).result()
+
+
+def _simulate(year, provenance, parts_directory=None, size=HOUSEHOLDS_PER_PART):
+    """Raw person variables with a marginal rate for every eligible earner.
+
+    With ``parts_directory``, finished parts are kept there and reused, so an
+    interrupted run goes on from where it stopped.
+    """
+    national, bundle = _in_new_process(_simulate_nation, year)
+    plan = plan_parts(
+        national["household_id"],
+        national["adult_earnings_index"],
+        eligible_earners(national),
+        size,
+    )
+    parts = []
+    for number, (households, adults) in enumerate(plan, 1):
+        path = None
+        if parts_directory is not None:
+            path = _part_path(
+                parts_directory, provenance, bundle, year, households, adults
+            )
+        if path is not None and path.exists():
+            with np.load(path) as data:
+                parts.append({name: data[name] for name in data.files})
+        else:
+            part = _in_new_process(_simulate_part, year, households, adults)
+            if path is not None:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                partial = path.with_suffix(".partial.npz")
+                np.savez_compressed(partial, **part)
+                partial.replace(path)
+            parts.append(part)
+        print(
+            f"part {number}/{len(plan)}: {len(households):,} households, "
+            f"{adults} adult(s) each",
+            file=sys.stderr,
+            flush=True,
+        )
+    bundle["marginal_tax_rate_settings"]["adults"] = max(a for _, a in plan)
+    bundle["household_parts"] = {
+        "households_per_part": size,
+        "parts": len(plan),
+        "households": sum(len(h) for h, _ in plan),
+        "adults_by_part": [a for _, a in plan],
+    }
+    return combine_parts(national, parts), bundle
 
 
 def extract_person_records(year=YEAR, cache=None):
@@ -517,16 +675,17 @@ def extract_person_records(year=YEAR, cache=None):
             raw = {name: np.asarray(data[name], dtype=float) for name in RAW_VARIABLES}
         extracted_at = datetime.fromtimestamp(cache.stat().st_mtime, timezone.utc)
     else:
-        raw, bundle = _simulate(year)
+        raw, bundle = _simulate(
+            year, provenance, None if cache is None else Path(f"{cache}.parts")
+        )
         bundle["cache"] = {"year": year, "variables": list(RAW_VARIABLES)}
         extracted_at = datetime.now(timezone.utc)
         if cache is not None:
             np.savez_compressed(cache, **raw)
             Path(f"{cache}.bundle.json").write_text(json.dumps(bundle, indent=1))
     earnings = total_earnings(raw)
-    eligible = (raw["age"] >= MIN_AGE) & (raw["age"] <= MAX_AGE) & (earnings > 0)
-    rate_adults = bundle["marginal_tax_rate_settings"]["adults"]
-    computed = raw["adult_earnings_index"] <= rate_adults
+    eligible = eligible_earners(raw)
+    computed = raw["marginal_tax_rate_computed"] > 0
     keep = eligible & computed
     skipped = eligible & ~computed
     records = PersonRecords(
@@ -549,7 +708,7 @@ def extract_person_records(year=YEAR, cache=None):
                 "weight": "person_weight",
                 "filter": f"age {MIN_AGE}-{MAX_AGE} and earnings > 0",
                 "rate_computed": (
-                    f"adult_earnings_index <= {rate_adults}; PolicyEngine sets "
+                    "marginal_tax_rate_computed; PolicyEngine sets "
                     "marginal_tax_rate to zero for other people"
                 ),
             },
@@ -592,6 +751,7 @@ def national_dataset(provenance):
         "name": bundle["runtime_dataset"],
         "uri": bundle["runtime_dataset_uri"],
         "sha256": bundle["runtime_dataset_sha256"],
+        "build_id": bundle["certified_data_build_id"],
         "marginal_tax_rate_settings": bundle["marginal_tax_rate_settings"],
     }
 

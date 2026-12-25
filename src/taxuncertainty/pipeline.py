@@ -8,6 +8,7 @@ import argparse
 import json
 import sys
 from dataclasses import asdict, replace
+from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
 
@@ -46,6 +47,13 @@ def model_source_hash():
         digest.update(str(path.relative_to(root)).encode())
         digest.update(path.read_bytes())
     return digest.hexdigest()
+
+
+def _optimum_text(optimum):
+    """A best rate in percent, or the range of rates that tie for best."""
+    low, high = (100 * rate for rate in optimum["tied_rates"])
+    text = f"{low:.2f}"
+    return text if f"{high:.2f}" == text else f"{text} to {high:.2f}"
 
 
 def _scenarios(inputs):
@@ -144,6 +152,7 @@ def _national_summary():
         "person_records_eligible": provenance["person_records_eligible"],
         "person_records_used": provenance["person_records_used"],
         "rate_not_computed": provenance["rate_not_computed"],
+        "microdata_extracted_at_utc": provenance["microdata_extracted_at_utc"],
         "records_sha256": provenance["records_sha256"],
     }
     for key in (
@@ -594,12 +603,12 @@ def paper_artifacts(results):
             [
                 [
                     row["label"],
-                    f'{100*row["optimum"]["tax_rate"]:.2f}',
-                    f'{100*inverse[row["id"]]["optimum"]["tax_rate"]:.2f}',
+                    _optimum_text(row["optimum"]),
+                    _optimum_text(inverse[row["id"]]["optimum"]),
                 ]
                 for row in results["planner"]["equal"]
             ],
-            "Best linear tax rates on the specified grid over 0% to 80%. Zero is a search boundary, not a claim about an unconstrained optimum.",
+            "Best linear tax rates on the specified grid over 0% to 80%. Zero is a search boundary, not a claim about an unconstrained optimum. A range means that welfare is the same at every rate in it.",
             "tbl-planner",
         ),
         "generated/accuracy.md": _table(
@@ -660,7 +669,7 @@ def paper_artifacts(results):
                 [money(row["earnings"]), money(row["net_income"])]
                 for row in results["household_fixture"]["selected_outcomes"]
             ],
-            "Selected actual PolicyEngine outcomes for the specified 2024 Texas household, in dollars. Health benefits are excluded; some other noncash benefits are included.",
+            "Selected actual PolicyEngine outcomes for the specified 2024 Texas household, in dollars. Health benefits are excluded; the premium tax credit and some other noncash benefits are included.",
             "tbl-household",
         ),
     }
@@ -704,7 +713,18 @@ def _national_numbers(results):
         100 * row["social_loss"] / row["total_earnings"] for row in nat["quintiles"]
     ]
     rate_settings = nat["dataset"]["marginal_tax_rate_settings"]
+    versions = nat["package_versions"]
+    household_versions = results["household_fixture"]["package_versions"]
+    extracted = datetime.fromisoformat(nat["microdata_extracted_at_utc"])
     return {
+        "national_policyengine": versions["policyengine"],
+        "national_policyengine_us": versions["policyengine-us"],
+        "national_policyengine_core": versions["policyengine-core"],
+        "national_dataset_build": nat["dataset"]["build_id"],
+        "national_run_date": f"{extracted.day} {extracted:%B %Y}",
+        "household_policyengine": household_versions["policyengine"],
+        "household_policyengine_us": household_versions["policyengine-us"],
+        "household_policyengine_core": household_versions["policyengine-core"],
         "national_rate_adults": str(rate_settings["adults"]),
         "national_default_rate_adults": str(rate_settings["default_adults"]),
         "national_not_computed": f'{nat["rate_not_computed"]["records"]:,}',

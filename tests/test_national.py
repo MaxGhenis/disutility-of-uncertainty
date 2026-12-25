@@ -1,6 +1,7 @@
 """Invariants for the conditional national aggregation (audit 2026-09-25)."""
 
 import json
+import os
 
 import numpy as np
 import pytest
@@ -13,9 +14,12 @@ from taxuncertainty.analysis.national import (
     OUTCOMES,
     PersonRecords,
     build_artifact,
+    combine_parts,
+    eligible_earners,
     load_national_estimate,
     national_estimate,
     per_dollar_outcomes,
+    plan_parts,
     quantile_labels,
     weighted_percentile,
 )
@@ -327,6 +331,7 @@ def _fake_provenance():
             "runtime_dataset": "populace_us_2024",
             "runtime_dataset_uri": "hf://example",
             "runtime_dataset_sha256": "a" * 64,
+            "certified_data_build_id": "example-build",
             "marginal_tax_rate_settings": {"adults": 2, "delta": 1000.0},
         },
         "bundle_manifest": manifest,
@@ -419,6 +424,174 @@ class TestCommittedArtifact:
         )
 
 
+@st.composite
+def nations(draw):
+    """People in households, with earnings ranks as PolicyEngine assigns them."""
+    sizes = draw(st.lists(st.integers(1, 6), min_size=1, max_size=25))
+    n = sum(sizes)
+    rng = np.random.default_rng(draw(st.integers(0, 2**32 - 1)))
+    household = np.repeat(rng.permutation(len(sizes)) + 100, sizes)
+    age = rng.choice([10.0, 17.0, 18.0, 40.0, 64.0, 70.0], n)
+    wages = rng.choice([0.0, 1e3, 3e4, 9e4], n)
+    rank = np.zeros(n)
+    for h in np.unique(household):
+        adults = np.flatnonzero((household == h) & (age >= 18))
+        rank[adults[np.argsort(-wages[adults], kind="stable")]] = 1 + np.arange(
+            len(adults)
+        )
+    shuffle = rng.permutation(n)
+    return {
+        "person_id": (rng.permutation(n) + 1000)[shuffle],
+        "household_id": household[shuffle],
+        "employment_income": wages[shuffle],
+        "self_employment_income": np.zeros(n),
+        "sstb_self_employment_income": np.zeros(n),
+        "person_weight": rng.uniform(0, 5, n)[shuffle],
+        "age": age[shuffle],
+        "adult_earnings_index": rank[shuffle],
+    }
+
+
+def _true_rate(person_id):
+    return (np.asarray(person_id) % 97) / 100
+
+
+def _solve(nation, households, adults):
+    """A stand-in for one part's simulation, with a known rate per person."""
+    rows = np.flatnonzero(np.isin(nation["household_id"], households))[::-1]
+    part = {name: nation[name][rows] for name in national.NATIONAL_VARIABLES}
+    part["person_id"] = nation["person_id"][rows]
+    rank = part["adult_earnings_index"]
+    computed = (rank >= 1) & (rank <= adults)
+    part["marginal_tax_rate_computed"] = computed.astype(float)
+    part["marginal_tax_rate"] = np.where(computed, _true_rate(part["person_id"]), 0.0)
+    return part
+
+
+def _plan(nation, size):
+    return plan_parts(
+        nation["household_id"],
+        nation["adult_earnings_index"],
+        eligible_earners(nation),
+        size,
+    )
+
+
+class TestParts:
+    """Running the population in household-closed parts changes nothing."""
+
+    @settings(max_examples=60)
+    @given(nations(), st.integers(1, 30))
+    def test_each_needed_household_is_in_one_part(self, nation, size):
+        plan = _plan(nation, size)
+        eligible = eligible_earners(nation)
+        planned = np.concatenate([h for h, _ in plan] or [np.array([], int)])
+        assert sorted(planned) == sorted(set(nation["household_id"][eligible]))
+        for households, adults in plan:
+            assert 1 <= len(households) <= size
+            inside = eligible & np.isin(nation["household_id"], households)
+            assert nation["adult_earnings_index"][inside].max() == adults
+
+    @settings(max_examples=60)
+    @given(nations(), st.integers(1, 30))
+    def test_every_eligible_earner_keeps_their_own_rate(self, nation, size):
+        parts = [_solve(nation, h, adults) for h, adults in _plan(nation, size)]
+        raw = combine_parts(nation, parts)
+        eligible = eligible_earners(nation)
+        assert np.all(raw["marginal_tax_rate_computed"][eligible] == 1)
+        assert np.array_equal(
+            raw["marginal_tax_rate"][eligible],
+            _true_rate(nation["person_id"][eligible]),
+        )
+        for name in national.NATIONAL_VARIABLES:
+            assert np.array_equal(raw[name], nation[name])
+
+    @pytest.fixture
+    def split(self):
+        nation = {
+            "person_id": np.array([7, 3, 9, 4]),
+            "household_id": np.array([1, 1, 2, 3]),
+            "employment_income": np.array([5e4, 2e4, 3e4, 4e4]),
+            "self_employment_income": np.zeros(4),
+            "sstb_self_employment_income": np.zeros(4),
+            "person_weight": np.ones(4),
+            "age": np.full(4, 40.0),
+            "adult_earnings_index": np.array([1.0, 2.0, 1.0, 1.0]),
+        }
+        return nation, [_solve(nation, h, a) for h, a in _plan(nation, 1)]
+
+    def test_rejects_a_missing_part(self, split):
+        nation, parts = split
+        with pytest.raises(ValueError, match="in no part"):
+            combine_parts(nation, parts[1:])
+
+    def test_rejects_a_repeated_part(self, split):
+        nation, parts = split
+        with pytest.raises(ValueError, match="more than one part"):
+            combine_parts(nation, [*parts, parts[0]])
+
+    def test_rejects_a_stranger(self, split):
+        nation, parts = split
+        parts[0]["person_id"] = parts[0]["person_id"] + 500
+        with pytest.raises(ValueError, match="does not"):
+            combine_parts(nation, parts)
+
+    @pytest.mark.parametrize("name", national.NATIONAL_VARIABLES)
+    def test_rejects_changed_inputs(self, split, name):
+        nation, parts = split
+        parts[1][name] = parts[1][name] + 1
+        with pytest.raises(ValueError, match=name):
+            combine_parts(nation, parts)
+
+    def test_a_part_runs_in_its_own_process(self):
+        assert national._in_new_process(os.getpid) != os.getpid()
+        with pytest.raises(ValueError, match="household"):
+            national._in_new_process(plan_parts, [1], [1], [True], 0)
+
+    def test_an_interrupted_run_reuses_finished_parts(self, monkeypatch, tmp_path):
+        rng = np.random.default_rng(3)
+        n = 12
+        nation = {
+            "person_id": np.arange(n),
+            "household_id": np.arange(n),
+            "employment_income": rng.uniform(1e3, 9e4, n),
+            "self_employment_income": np.zeros(n),
+            "sstb_self_employment_income": np.zeros(n),
+            "person_weight": np.ones(n),
+            "age": np.full(n, 40.0),
+            "adult_earnings_index": np.ones(n),
+        }
+        calls = []
+
+        def part(year, households, adults):
+            calls.append(len(households))
+            if len(calls) == 3:
+                raise KeyboardInterrupt
+            return _solve(nation, households, adults)
+
+        def nation_and_bundle(year):
+            settings = {"default_adults": 2, "delta": 1000.0}
+            return nation, {
+                "runtime_dataset_sha256": "a" * 64,
+                "marginal_tax_rate_settings": settings,
+            }
+
+        monkeypatch.setattr(national, "_simulate_nation", nation_and_bundle)
+        monkeypatch.setattr(national, "_simulate_part", part)
+        monkeypatch.setattr(national, "_in_new_process", lambda f, *args: f(*args))
+        provenance = {"package_versions": {"policyengine-us": "1"}}
+        with pytest.raises(KeyboardInterrupt):
+            national._simulate(2024, provenance, tmp_path, size=4)
+        raw, bundle = national._simulate(2024, provenance, tmp_path, size=4)
+        assert calls == [4, 4, 4, 4]  # Two finished, one interrupted, one rerun.
+        assert np.array_equal(raw["marginal_tax_rate"], _true_rate(np.arange(n)))
+        assert bundle["household_parts"]["parts"] == 3
+        # Another model version must not reuse them.
+        provenance = {"package_versions": {"policyengine-us": "2"}}
+        national._simulate(2024, provenance, tmp_path, size=4)
+        assert calls == [4] * 7
+
+
 class TestExtraction:
     """The PolicyEngine path, with the simulation replaced by fixed arrays."""
 
@@ -433,6 +606,7 @@ class TestExtraction:
             "person_weight": np.array([5.0, 2.0, 3.0, 1.0, 1.0, 4.0, 2.0]),
             "age": np.array([40.0, 30.0, 45.0, 50.0, 70.0, 22.0, 33.0]),
             "adult_earnings_index": np.array([1.0, 1.0, 2.0, 1.0, 1.0, 3.0, 1.0]),
+            "marginal_tax_rate_computed": np.array([1.0, 1, 1, 1, 1, 0, 1]),
         }
         manifest = _fake_provenance()["bundle_manifest"]
         bundle = {
@@ -444,7 +618,7 @@ class TestExtraction:
             },
         }
 
-        def simulate(year):
+        def simulate(year, provenance, parts_directory=None):
             calls.append(year)
             return {k: v.copy() for k, v in raw.items()}, bundle
 

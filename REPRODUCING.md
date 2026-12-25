@@ -42,7 +42,7 @@ The second-order expression is a private-regret diagnostic. It is not used as th
 
 ## Real PolicyEngine household validation
 
-The optional extra pins `policyengine[us]==5.3.0`, verified from the live PyPI registry on September 5, 2026. That wrapper's bundle pins `policyengine-us==1.764.6` and `policyengine-core==3.30.1`; the newest standalone country release is not substituted for the certified bundle. Sources: [wrapper registry](https://pypi.org/pypi/policyengine/json) and the installed `policyengine/data/bundle/manifest.json`.
+The optional extra pins `policyengine[us]==6.31.4`, the latest release on PyPI on December 25, 2026. That wrapper's bundle pins `policyengine-us==2.230.2` and `policyengine-core==3.49.22`; the newest standalone country release is not substituted for the certified bundle. Sources: [wrapper registry](https://pypi.org/pypi/policyengine/json) and the installed `policyengine/data/bundle/manifest.json`.
 
 ```sh
 make test-policyengine
@@ -50,7 +50,7 @@ make test-policyengine
 
 This explicitly enables tests marked `policyengine` with `--run-policyengine`. The normal test suite skips live integration and never installs a fake module. The live test executes actual household calculations and compares a finer nested earnings grid with a coarser one. It does not download a population dataset.
 
-The checked-in `src/taxuncertainty/data/household_budget.json` was generated with that real wrapper for a single adult age 40, single filing status, Texas, tax year 2024, at 401 earnings points from $0 to $100,000. Its `household_net_income` measure excludes health benefits and includes some other noncash benefits. Earnings minus this measure is not a complete government fiscal score. The fixture carries its complete request, wrapper/model/bundle metadata, timestamp, grid resolution, and hashes. The loader checks provenance and rejects damaged or inconsistent artifacts.
+The checked-in `src/taxuncertainty/data/household_budget.json` was generated with that real wrapper for a single adult age 40, single filing status, Texas, tax year 2024, at 401 earnings points from $0 to $100,000. Its `household_net_income` measure excludes health benefits; it counts the premium tax credit and some other noncash benefits. Earnings minus this measure is not a complete government fiscal score. The fixture carries its complete request, wrapper/model/bundle metadata, timestamp, grid resolution, and hashes. The loader checks provenance and rejects damaged or inconsistent artifacts.
 
 A fresh extraction can be created explicitly:
 
@@ -78,7 +78,7 @@ The original working tree and review artifacts were preserved when the rebuild b
 
 ## National aggregation
 
-`make national` installs the PolicyEngine extra and runs `python -m taxuncertainty.analysis.national`. It builds the managed PolicyEngine-US microsimulation for 2024 from the certified bundle dataset, keeps people aged 18 to 64 with positive earnings (employment plus positive self-employment income), and writes `src/taxuncertainty/data/national_estimate.json`. Pass `--records-cache PATH` (outside the repository) to reuse or create a local `.npz` of the raw person variables, so aggregates can be rebuilt without rerunning the simulation; that cache is microdata and must not be committed.
+`make national` installs the PolicyEngine extra and runs `python -m taxuncertainty.analysis.national`. It builds the managed PolicyEngine-US microsimulation for 2024 from the certified bundle dataset, keeps people aged 18 to 64 with positive earnings (employment plus positive self-employment income), and writes `src/taxuncertainty/data/national_estimate.json`. The simulation runs in parts of whole households, so it needs a few gigabytes of memory rather than the tens that one national run takes, and the build stops if a part disagrees with the national inputs. Pass `--records-cache PATH` (outside the repository) to reuse or create a local `.npz` of the raw person variables, so aggregates can be rebuilt without rerunning the simulation; an interrupted run continues from its finished parts in `PATH.parts`. That cache is microdata and must not be committed.
 
 The artifact stores aggregates only: totals, quintiles, marginal-rate bands, weighted percentiles, the representative-worker decomposition and an elasticity-by-dispersion sensitivity grid. It records package versions, the certified bundle manifest, the dataset URI and hash, the person filter, a hash of the extracted arrays and a content hash. The default pipeline loads and validates it without importing PolicyEngine; tests check its accounting identities. Marginal rates are never clipped: records with negative rates or rates of at least one are counted and reported separately rather than forced into the model's domain.
 
