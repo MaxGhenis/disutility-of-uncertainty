@@ -4,7 +4,7 @@ The version-2 pipeline produces conditional model results. Its default inputs ar
 
 ## Environment and commands
 
-The project is tested with Python 3.13.9, uv 0.11.7, and Quarto 1.9.36. `uv.lock` records Python dependencies, including an optional managed PolicyEngine bundle. Python 3.10+ is declared; older supported interpreter versions are not part of the current CI runtime.
+The project is tested with Python 3.13.9, uv 0.11.7, and Quarto 1.9.36. `uv.lock` records Python dependencies, including an optional managed PolicyEngine bundle. Python 3.11+ is declared; older supported interpreter versions are not part of the current CI runtime.
 
 ```sh
 make install          # locked dev and paper extras, no PolicyEngine
