@@ -84,13 +84,12 @@ def dataset(households=HOUSEHOLDS, raised=None):
 
 
 def simulation(*args, end_year=YEAR, **kwargs):
-    from policyengine.core.spm import SPMSelection
     from policyengine_us import Microsimulation
 
     return Microsimulation(
         dataset=dataset(*args, **kwargs),
         dataset_end_year=end_year,
-        spm=SPMSelection(geography_kind="national"),
+        spm={"geography_kind": "national"},
     )
 
 
@@ -109,7 +108,7 @@ def test_a_household_has_the_same_rates_in_any_part(whole):
 
 def test_every_eligible_earner_has_a_computed_rate(whole):
     eligible = national.eligible_earners(whole)
-    assert eligible.sum() == 11
+    assert eligible.sum() == 1 + 3 + 4 + 1 + 2 + 1  # By household, in order.
     assert np.all(whole["marginal_tax_rate_computed"][eligible] == 1)
     assert whole["adult_earnings_index"][eligible].max() == 4
 
