@@ -197,6 +197,31 @@ class TestOptimalTaxScenarios:
         assert result.at_boundary
         assert result.search_range == (0, 0.8)
 
+    def test_flat_optimum_reports_every_tied_rate(self, wages, prefs):
+        """A certain 1-point underestimate reads any rate up to 1% as zero.
+
+        Hours are then undistorted and the revenue comes back, so welfare is
+        the same at each of those rates and no single one is best.
+        """
+        from taxuncertainty.models.beliefs import NormalBeliefs
+
+        planner = SocialPlanner("equal")
+        beliefs = NormalBeliefs(-0.01, 0)
+        result = planner.optimal_tax_result(wages, prefs, beliefs=beliefs)
+        assert result.tax_rate == result.tied_rates[0] == 0
+        assert result.tied_rates[1] == pytest.approx(0.01, abs=1e-12)
+
+        def welfare(rate):
+            return planner.evaluate(rate, wages, prefs, beliefs).expected_social_welfare
+
+        assert welfare(0.0) == pytest.approx(welfare(0.01), rel=1e-13)
+        assert welfare(0.011) < welfare(0.01) * (1 - 1e-10)
+
+    def test_curved_optimum_has_no_ties(self, planner, wages, prefs):
+        result = planner.optimal_tax_result(wages, prefs)
+        assert result.tied_rates == (result.tax_rate, result.tax_rate)
+        assert not result.at_boundary
+
     def test_restricted_upper_boundary_is_reported(self, planner, wages, prefs):
         result = planner.optimal_tax_result(wages, prefs, search_range=(0, 0.01))
         assert result.tax_rate == 0.01

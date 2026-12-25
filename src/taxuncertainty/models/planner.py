@@ -39,9 +39,20 @@ class PlannerOutcome:
     expected_hours: list[float]
 
 
+# Relative welfare difference below which two tax rates count as equally good.
+# Rounding is near 1e-15; neighboring fine-grid rates at a curved peak differ by
+# far more.
+TIE_TOLERANCE = 1e-12
+
+
 @dataclass(frozen=True)
 class OptimalTaxResult:
-    """Best tax on the two-pass search grid, including restricted boundaries."""
+    """Best tax on the two-pass search grid, including restricted boundaries.
+
+    ``tied_rates`` is the lowest and highest grid rate whose welfare equals the
+    maximum up to rounding, and ``tax_rate`` is the lowest. The two differ only
+    where welfare is flat at its peak, so that no single rate is best.
+    """
 
     tax_rate: float
     welfare: float
@@ -49,6 +60,7 @@ class OptimalTaxResult:
     search_range: tuple[float, float]
     social_weights: str
     grid_resolution: float
+    tied_rates: tuple[float, float]
 
 
 class SocialPlanner:
@@ -289,7 +301,9 @@ class SocialPlanner:
 
         A boundary result is an optimum only within the stated search range.
         Grid resolution reports the refined grid spacing, not a statistical
-        confidence interval or a proof of a unique global optimum.
+        confidence interval or a proof of a unique global optimum. Rates whose
+        welfare differs only by rounding count as tied, and the lowest is
+        returned, so the choice does not depend on platform arithmetic.
         """
         wages, _ = self._wages_and_weights(wages)
         beliefs = self._beliefs(beliefs, misperception_std, mean_error)
@@ -301,25 +315,34 @@ class SocialPlanner:
         if not isinstance(n_grid, (int, np.integer)) or n_grid < 3:
             raise ValueError("n_grid must be an integer of at least 3")
 
-        def best_on_grid(lo, hi):
+        def welfare_on_grid(lo, hi):
             grid = np.linspace(lo, hi, n_grid)
-            welfare = np.array(
+            return grid, np.array(
                 [
                     self.evaluate(tax, wages, prefs, beliefs).expected_social_welfare
                     for tax in grid
                 ]
             )
-            index = int(np.argmax(welfare))
-            return float(grid[index]), float(welfare[index])
 
-        coarse_tax, coarse_welfare = best_on_grid(lower, upper)
+        def tied(grid, welfare, best):
+            return grid[welfare >= best - TIE_TOLERANCE * abs(best)]
+
+        coarse_grid, coarse_values = welfare_on_grid(lower, upper)
+        coarse_best = float(coarse_values.max())
+        coarse_tax = float(tied(coarse_grid, coarse_values, coarse_best)[0])
         step = (upper - lower) / (n_grid - 1)
         fine_lower, fine_upper = max(lower, coarse_tax - step), min(
             upper, coarse_tax + step
         )
-        tax, welfare = best_on_grid(fine_lower, fine_upper)
-        if coarse_welfare > welfare:
-            tax, welfare = coarse_tax, coarse_welfare
+        fine_grid, fine_values = welfare_on_grid(fine_lower, fine_upper)
+        welfare = max(coarse_best, float(fine_values.max()))
+        ties = np.concatenate(
+            [
+                tied(coarse_grid, coarse_values, welfare),
+                tied(fine_grid, fine_values, welfare),
+            ]
+        )
+        tax = float(ties.min())
         return OptimalTaxResult(
             tax_rate=tax,
             welfare=welfare,
@@ -327,6 +350,7 @@ class SocialPlanner:
             search_range=(float(lower), float(upper)),
             social_weights=self.social_weights,
             grid_resolution=(fine_upper - fine_lower) / (n_grid - 1),
+            tied_rates=(tax, float(ties.max())),
         )
 
     def optimal_tax(
