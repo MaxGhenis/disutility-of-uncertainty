@@ -19,7 +19,11 @@ from taxuncertainty.analysis.calibration import (
     beliefs_with_rmse,
     private_regret_approx,
 )
-from taxuncertainty.analysis.national import load_national_estimate, national_dataset
+from taxuncertainty.analysis.national import (
+    BUILD_NOTES,
+    load_national_estimate,
+    national_dataset,
+)
 from taxuncertainty.analysis.policyengine_budgets import load_household_budget
 from taxuncertainty.analysis.rjt_replication import load_replication
 from taxuncertainty.analysis.study1_evidence import load_evidence
@@ -47,13 +51,6 @@ def model_source_hash():
         digest.update(str(path.relative_to(root)).encode())
         digest.update(path.read_bytes())
     return digest.hexdigest()
-
-
-def _optimum_text(optimum):
-    """A best rate in percent, or the range of rates that tie for best."""
-    low, high = (100 * rate for rate in optimum["tied_rates"])
-    text = f"{low:.2f}"
-    return text if f"{high:.2f}" == text else f"{text} to {high:.2f}"
 
 
 def _scenarios(inputs):
@@ -153,6 +150,7 @@ def _national_summary():
         "person_records_used": provenance["person_records_used"],
         "rate_not_computed": provenance["rate_not_computed"],
         "microdata_extracted_at_utc": provenance["microdata_extracted_at_utc"],
+        "net_self_employment_income": provenance["net_self_employment_income"],
         "records_sha256": provenance["records_sha256"],
     }
     for key in (
@@ -164,6 +162,7 @@ def _national_summary():
         "mtr_bands",
         "mtr_percentiles",
         "representative_worker",
+        "self_employment",
         "sensitivity",
     ):
         summary[key] = artifact[key]
@@ -603,12 +602,12 @@ def paper_artifacts(results):
             [
                 [
                     row["label"],
-                    _optimum_text(row["optimum"]),
-                    _optimum_text(inverse[row["id"]]["optimum"]),
+                    f'{100*row["optimum"]["tax_rate"]:.2f}',
+                    f'{100*inverse[row["id"]]["optimum"]["tax_rate"]:.2f}',
                 ]
                 for row in results["planner"]["equal"]
             ],
-            "Best linear tax rates on the specified grid over 0% to 80%. Zero is a search boundary, not a claim about an unconstrained optimum. A range means that welfare is the same at every rate in it.",
+            "Best linear tax rates on the specified grid over 0% to 80%. Zero is a search boundary, not a claim about an unconstrained optimum. Where rates give numerically equal welfare, the lowest is shown.",
             "tbl-planner",
         ),
         "generated/accuracy.md": _table(
@@ -716,12 +715,24 @@ def _national_numbers(results):
     versions = nat["package_versions"]
     household_versions = results["household_fixture"]["package_versions"]
     extracted = datetime.fromisoformat(nat["microdata_extracted_at_utc"])
+    build_notes = BUILD_NOTES[nat["dataset"]["build_id"]]
+    business = nat["self_employment"]
+    business_scale = (
+        build_notes["self_employment_target"] / nat["net_self_employment_income"]
+    )
     return {
         "national_policyengine": versions["policyengine"],
         "national_policyengine_us": versions["policyengine-us"],
         "national_policyengine_core": versions["policyengine-core"],
         "national_dataset_build": nat["dataset"]["build_id"],
         "national_run_date": f"{extracted.day} {extracted:%B %Y}",
+        "national_survey_years": build_notes["survey_income_years"],
+        "business_net_bn": f'{nat["net_self_employment_income"] / 1e9:,.0f}',
+        "business_target_bn": f'{build_notes["self_employment_target"] / 1e9:,.0f}',
+        "business_social_bn": _billions(business["social_loss"]),
+        "business_scaled_social_bn": _billions(
+            totals["social_loss"] - (1 - business_scale) * business["social_loss"]
+        ),
         "household_policyengine": household_versions["policyengine"],
         "household_policyengine_us": household_versions["policyengine-us"],
         "household_policyengine_core": household_versions["policyengine-core"],

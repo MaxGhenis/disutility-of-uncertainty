@@ -39,9 +39,7 @@ class PlannerOutcome:
     expected_hours: list[float]
 
 
-# Relative welfare difference below which two tax rates count as equally good.
-# Rounding is near 1e-15; neighboring fine-grid rates at a curved peak differ by
-# far more.
+# Relative welfare difference treated as numerical indifference between rates.
 TIE_TOLERANCE = 1e-12
 
 
@@ -49,9 +47,8 @@ TIE_TOLERANCE = 1e-12
 class OptimalTaxResult:
     """Best tax on the two-pass search grid, including restricted boundaries.
 
-    ``tied_rates`` is the lowest and highest grid rate whose welfare equals the
-    maximum up to rounding, and ``tax_rate`` is the lowest. The two differ only
-    where welfare is flat at its peak, so that no single rate is best.
+    ``tax_rate`` is the lowest searched rate whose welfare is numerically
+    indistinguishable from the best found. It need not be the only such rate.
     """
 
     tax_rate: float
@@ -60,7 +57,6 @@ class OptimalTaxResult:
     search_range: tuple[float, float]
     social_weights: str
     grid_resolution: float
-    tied_rates: tuple[float, float]
 
 
 class SocialPlanner:
@@ -301,9 +297,11 @@ class SocialPlanner:
 
         A boundary result is an optimum only within the stated search range.
         Grid resolution reports the refined grid spacing, not a statistical
-        confidence interval or a proof of a unique global optimum. Rates whose
-        welfare differs only by rounding count as tied, and the lowest is
-        returned, so the choice does not depend on platform arithmetic.
+        confidence interval or a proof of a unique global optimum. Among rates
+        within ``TIE_TOLERANCE`` of the best welfare, the lowest is returned, so
+        the choice does not depend on platform rounding. Such a tie shows
+        numerical indifference at those points, not that welfare is flat
+        between them.
         """
         wages, _ = self._wages_and_weights(wages)
         beliefs = self._beliefs(beliefs, misperception_std, mean_error)
@@ -350,7 +348,6 @@ class SocialPlanner:
             search_range=(float(lower), float(upper)),
             social_weights=self.social_weights,
             grid_resolution=(fine_upper - fine_lower) / (n_grid - 1),
-            tied_rates=(tax, float(ties.max())),
         )
 
     def optimal_tax(

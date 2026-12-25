@@ -46,14 +46,17 @@ extra installed to rebuild ``data/national_estimate.json``.
 """
 
 import argparse
+import gc
 import hashlib
 import json
 import multiprocessing
+import resource
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -84,9 +87,32 @@ MTR_BAND_EDGES = (
     1.0,
     np.inf,
 )
+# What the paper says about a data build. A new build needs its own entry, so
+# that it cannot inherit another build's limits.
+BUILD_NOTES: dict[str, dict[str, Any]] = {
+    "populace-us-2024-3b3de63-5f8ee819d241-20261216T170247Z": {
+        # PolicyEngine/microcosm docs/us-asec-source-pins.md at 5f8ee819d241.
+        "survey_income_years": "2023 to 2025",
+        # irs_soi.ty2022.historic_table_2.us.all.schedule_c_income_amount@2024
+        # in the build's calibration_diagnostics.json, in dollars.
+        "self_employment_target": 472_289_642_161.95,
+    },
+}
 SENSITIVITY_ELASTICITIES = (0.25, 0.33, 0.50)
 SENSITIVITY_STD_ERRORS = (0.08, 0.12, 0.15)
 OUTCOMES = ("private_regret", "revenue_change", "social_loss")
+
+
+FIELDS = ("earnings", "marginal_tax_rate", "weight", "self_employment")
+
+
+def _arrays_sha256(arrays):
+    """SHA-256 of named arrays as little-endian float64, in the given order."""
+    h = hashlib.sha256()
+    for name, array in arrays.items():
+        h.update(name.encode())
+        h.update(np.ascontiguousarray(array, dtype="<f8").tobytes())
+    return h.hexdigest()
 
 
 @dataclass(frozen=True)
@@ -96,12 +122,14 @@ class PersonRecords:
     earnings: np.ndarray
     marginal_tax_rate: np.ndarray
     weight: np.ndarray
+    # The part of earnings that is positive self-employment income.
+    self_employment: np.ndarray | None = None
 
     def __post_init__(self):
-        arrays = [
-            np.asarray(a, dtype=float)
-            for a in (self.earnings, self.marginal_tax_rate, self.weight)
-        ]
+        if self.self_employment is None:
+            zeros = np.zeros(np.shape(self.earnings))
+            object.__setattr__(self, "self_employment", zeros)
+        arrays = [np.asarray(getattr(self, name), dtype=float) for name in FIELDS]
         if len({a.shape for a in arrays}) != 1 or arrays[0].ndim != 1:
             raise ValueError("records must be matching one-dimensional arrays")
         if not all(np.all(np.isfinite(a)) for a in arrays):
@@ -110,20 +138,17 @@ class PersonRecords:
             raise ValueError("earnings must be positive")
         if np.any(arrays[2] < 0):
             raise ValueError("weights must be nonnegative")
-        for name, array in zip(("earnings", "marginal_tax_rate", "weight"), arrays):
+        if np.any(arrays[3] < 0) or np.any(arrays[3] > arrays[0] * (1 + 1e-6)):
+            raise ValueError("self-employment income must be part of earnings")
+        for name, array in zip(FIELDS, arrays):
             object.__setattr__(self, name, array)
 
     def subset(self, mask):
-        return PersonRecords(
-            self.earnings[mask], self.marginal_tax_rate[mask], self.weight[mask]
-        )
+        return PersonRecords(*(getattr(self, name)[mask] for name in FIELDS))
 
     def digest(self):
         """SHA-256 of the float64 arrays, identifying the aggregated input."""
-        h = hashlib.sha256()
-        for array in (self.earnings, self.marginal_tax_rate, self.weight):
-            h.update(np.ascontiguousarray(array, dtype="<f8").tobytes())
-        return h.hexdigest()
+        return _arrays_sha256({name: getattr(self, name) for name in FIELDS})
 
 
 def weighted_percentile(values, weights, percentile):
@@ -338,6 +363,13 @@ def national_estimate(records, elasticity=None, std_error=None):
             )
         bands.append(row)
 
+    # How much rests on self-employment income, with each person's rate held.
+    dollars = main.weight * main.self_employment
+    self_employment = {
+        "earnings": float(dollars.sum()),
+        **{name: float(dollars @ per_dollar[name]) for name in OUTCOMES},
+    }
+
     n = float(main.weight.sum())
     mean_rate = float(main.weight @ main.marginal_tax_rate) / n
     at_mean = per_dollar_outcomes([mean_rate], elasticity, default_beliefs(std_error))
@@ -414,6 +446,7 @@ def national_estimate(records, elasticity=None, std_error=None):
             },
         },
         "representative_worker": representative,
+        "self_employment": self_employment,
         "sensitivity": sensitivity,
     }
 
@@ -444,7 +477,12 @@ NATIONAL_VARIABLES = tuple(
     for name in RAW_VARIABLES
     if name not in ("marginal_tax_rate", "marginal_tax_rate_computed")
 )
+# Raise this when a change here could change the extracted arrays; stored parts
+# and caches from another version are then not reused.
+EXTRACTION_VERSION = 2
 HOUSEHOLDS_PER_PART = 5_000
+# A part's memory grows with its households and with the adults raised in each.
+RAISES_PER_PART = 3 * HOUSEHOLDS_PER_PART
 
 
 def total_earnings(raw):
@@ -466,14 +504,21 @@ def eligible_earners(raw):
     return (raw["age"] >= MIN_AGE) & (raw["age"] <= MAX_AGE) & (total_earnings(raw) > 0)
 
 
-def plan_parts(household, adult_rank, eligible, size=HOUSEHOLDS_PER_PART):
+def plan_parts(
+    household,
+    adult_rank,
+    eligible,
+    size=HOUSEHOLDS_PER_PART,
+    raises=RAISES_PER_PART,
+):
     """Split the households with an eligible earner into closed parts.
 
     PolicyEngine finds a marginal rate by raising one adult's earnings in
     every household and re-simulating, once per adult rank. Households are
     independent, so each part can stop at the highest rank that its own
     eligible earners hold. Sorting households by that rank keeps the few that
-    need many re-simulations together.
+    need many re-simulations together. A part holds at most ``size``
+    households, and fewer when households times rank would pass ``raises``.
 
     Returns ``(household ids, highest rank)`` for each part. Every household
     with an eligible earner is in exactly one part.
@@ -486,10 +531,16 @@ def plan_parts(household, adult_rank, eligible, size=HOUSEHOLDS_PER_PART):
     if np.any(needed < 1):
         raise ValueError("every eligible earner needs an adult earnings rank")
     order = np.lexsort((ids, needed))
-    return [
-        (ids[chunk], int(needed[chunk].max()))
-        for chunk in (order[i : i + size] for i in range(0, len(order), size))
-    ]
+    parts = []
+    start = 0
+    while start < len(order):
+        chunk = order[start : start + size]
+        within = np.arange(1, len(chunk) + 1) * needed[chunk] <= raises
+        # A household that needs more than the limit alone still gets a part.
+        chunk = chunk[: max(1, int(within.sum()))]
+        parts.append((ids[chunk], int(needed[chunk[-1]])))
+        start += len(chunk)
+    return parts
 
 
 def combine_parts(national, parts):
@@ -499,8 +550,10 @@ def combine_parts(national, parts):
     ``person_id``. The parts' inputs, weights and adult ranks must equal the
     national calculation exactly, which shows that dividing the population
     changed nothing they depend on. People outside every part keep a rate of
-    zero and ``marginal_tax_rate_computed`` false.
+    zero and ``marginal_tax_rate_computed`` false. Every eligible earner must
+    have a computed rate, which may itself be zero.
     """
+    household = national["household_id"]
     order = np.argsort(national["person_id"], kind="stable")
     sorted_ids = national["person_id"][order]
     if np.any(sorted_ids[1:] == sorted_ids[:-1]):
@@ -510,6 +563,9 @@ def combine_parts(national, parts):
     computed = np.zeros(len(order))
     seen = np.zeros(len(order), dtype=bool)
     for part in parts:
+        for name in RAW_VARIABLES:
+            if np.shape(part[name]) != np.shape(part["person_id"]):
+                raise ValueError(f"{name} does not hold one value per person")
         found = np.searchsorted(sorted_ids, part["person_id"])
         if np.any(found == len(order)) or np.any(
             sorted_ids[found] != part["person_id"]
@@ -519,6 +575,8 @@ def combine_parts(national, parts):
         if len(np.unique(rows)) != len(rows) or seen[rows].any():
             raise ValueError("a person is in more than one part")
         seen[rows] = True
+        if np.isin(household, household[rows]).sum() != len(rows):
+            raise ValueError("a part holds only some members of a household")
         for name in NATIONAL_VARIABLES:
             if not np.array_equal(raw[name][rows], part[name]):
                 raise ValueError(f"{name} differs between a part and the nation")
@@ -526,6 +584,8 @@ def combine_parts(national, parts):
         computed[rows] = part["marginal_tax_rate_computed"]
     if np.any(eligible_earners(raw) & ~seen):
         raise ValueError("an eligible earner is in no part")
+    if np.any(eligible_earners(raw) & ~(computed > 0)):
+        raise ValueError("an eligible earner has no computed marginal rate")
     return {**raw, "marginal_tax_rate": rate, "marginal_tax_rate_computed": computed}
 
 
@@ -557,7 +617,13 @@ def _person_values(sim, names, year):
 
 def _simulate_nation(year):
     """Everything but marginal rates, for everyone, with the data bundle."""
+    from policyengine_us.tools.calculate_chunked import _household_positions
+
     sim = _microsimulation(year)
+    # PolicyEngine's own conditions for calculating households separately: no
+    # unit and no Medicaid claiming link may join two households.
+    for tables in sim.dataset.datasets.values():
+        _household_positions(tables)
     national = _person_values(sim, NATIONAL_VARIABLES, year)
     national["household_id"] = np.asarray(
         sim.calculate("household_id", year, map_to="person").values
@@ -571,19 +637,44 @@ def _simulate_nation(year):
     return national, bundle
 
 
-def _simulate_part(year, households, adults):
-    """Marginal rates for the ``adults`` highest earners in each household."""
-    sim = _microsimulation(year, households)
-    sim.apply_reform(
-        {"simulation.marginal_tax_rate_adults": {f"{year}-01-01.{year}-12-31": adults}}
-    )
+def marginal_rates(sim, year, adults):
+    """Person values with rates for the ``adults`` highest earners per household.
+
+    ``sim`` holds a closed set of households and has calculated nothing yet.
+    PolicyEngine's guard for such sets stops the calculation if any formula
+    reads a total or ranking across households, in a re-simulation too.
+    """
+    from policyengine_us.tools.calculate_chunked import _guard
+
+    period = f"{year}-01-01.{year}-12-31"
+    sim.apply_reform({"simulation.marginal_tax_rate_adults": {period: adults}})
+    _guard(sim)
+    # Finished re-simulations are reference cycles, freed only by a full
+    # collection. Python delays those while the model's own objects dominate,
+    # so set these aside.
+    gc.collect()
+    gc.freeze()
     return _person_values(sim, RAW_VARIABLES, year)
+
+
+def _simulate_part(year, households, adults):
+    sim = _microsimulation(year, households)
+    if len(sim.calculate("marital_unit_id", year)) == 1:
+        # SSI can then read a different spouse than in the full population.
+        raise ValueError("a part needs more than one marital unit")
+    part = marginal_rates(sim, year, adults)
+    unit = 2**20 if sys.platform == "darwin" else 2**10
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / unit
+    print(f"peak resident memory {peak:,.0f} MB", file=sys.stderr, flush=True)
+    return part
 
 
 def _part_path(directory, provenance, bundle, year, households, adults):
     """Name a stored part after everything that determines its contents."""
     key = {
         "adults": adults,
+        "bundle_manifest_sha256": provenance["bundle_manifest_sha256"],
+        "extraction_version": EXTRACTION_VERSION,
         "dataset_sha256": bundle["runtime_dataset_sha256"],
         "households_sha256": hashlib.sha256(
             np.asarray(households, dtype="<i8").tobytes()
@@ -617,7 +708,8 @@ def _simulate(year, provenance, parts_directory=None, size=HOUSEHOLDS_PER_PART):
         size,
     )
     parts = []
-    for number, (households, adults) in enumerate(plan, 1):
+    # The parts with the most re-simulations need the most memory: go first.
+    for number, (households, adults) in enumerate(reversed(plan), 1):
         path = None
         if parts_directory is not None:
             path = _part_path(
@@ -650,36 +742,55 @@ def _simulate(year, provenance, parts_directory=None, size=HOUSEHOLDS_PER_PART):
     return combine_parts(national, parts), bundle
 
 
+def _cache_identity(year, provenance):
+    """What a stored extraction must match to stand in for a new one."""
+    return {
+        "extraction_version": EXTRACTION_VERSION,
+        "year": year,
+        "variables": list(RAW_VARIABLES),
+        "package_versions": provenance["package_versions"],
+        "bundle_manifest_sha256": provenance["bundle_manifest_sha256"],
+    }
+
+
+def _read_cache(cache, year, provenance):
+    bundle = json.loads(Path(f"{cache}.bundle.json").read_text())
+    stored = bundle.get("cache", {})
+    for name, value in _cache_identity(year, provenance).items():
+        if stored.get(name) != value:
+            raise ValueError(f"{cache} has {name} {stored.get(name)}, not {value}")
+    with np.load(cache) as data:
+        raw = {name: np.asarray(data[name], dtype=float) for name in RAW_VARIABLES}
+    if _arrays_sha256(raw) != stored["raw_sha256"]:
+        raise ValueError(f"{cache} does not hold the arrays its record describes")
+    return raw, bundle
+
+
 def extract_person_records(year=YEAR, cache=None):
     """Run the managed PolicyEngine-US microsimulation for one year.
 
     Returns ``(records, provenance)``. Requires the ``policyengine`` extra.
     ``cache`` names a local ``.npz`` of the raw person variables (with a
     ``.bundle.json`` sidecar) that is reused when present and written when
-    absent, so rebuilding aggregates need not rerun the simulation. Keep it
-    outside the repository: it is microdata.
+    absent, so rebuilding aggregates need not rerun the simulation. A cache
+    from other package versions, another bundle or another extraction version
+    is refused. Keep it outside the repository: it is microdata.
     """
     from taxuncertainty.analysis.policyengine_budgets import _installed_provenance
 
     provenance = _installed_provenance()
     cache = None if cache is None else Path(cache)
     if cache is not None and cache.exists():
-        bundle = json.loads(Path(f"{cache}.bundle.json").read_text())
-        cached = bundle.get("cache", {})
-        if cached.get("year") != year or cached.get("variables") != list(RAW_VARIABLES):
-            raise ValueError(
-                f"{cache} holds {cached.get('year')} data for "
-                f"{cached.get('variables')}; expected {year} and {list(RAW_VARIABLES)}"
-            )
-        with np.load(cache) as data:
-            raw = {name: np.asarray(data[name], dtype=float) for name in RAW_VARIABLES}
-        extracted_at = datetime.fromtimestamp(cache.stat().st_mtime, timezone.utc)
+        raw, bundle = _read_cache(cache, year, provenance)
     else:
         raw, bundle = _simulate(
             year, provenance, None if cache is None else Path(f"{cache}.parts")
         )
-        bundle["cache"] = {"year": year, "variables": list(RAW_VARIABLES)}
-        extracted_at = datetime.now(timezone.utc)
+        bundle["cache"] = {
+            **_cache_identity(year, provenance),
+            "extracted_at_utc": datetime.now(timezone.utc).isoformat(),
+            "raw_sha256": _arrays_sha256({name: raw[name] for name in RAW_VARIABLES}),
+        }
         if cache is not None:
             np.savez_compressed(cache, **raw)
             Path(f"{cache}.bundle.json").write_text(json.dumps(bundle, indent=1))
@@ -688,10 +799,17 @@ def extract_person_records(year=YEAR, cache=None):
     computed = raw["marginal_tax_rate_computed"] > 0
     keep = eligible & computed
     skipped = eligible & ~computed
+    if skipped.any():
+        raise ValueError(f"{skipped.sum()} eligible earners have no computed rate")
+    weight = raw["person_weight"]
+    net_self_employment = (
+        raw["self_employment_income"] + raw["sstb_self_employment_income"]
+    )
     records = PersonRecords(
         earnings[keep],
         raw["marginal_tax_rate"][keep],
-        raw["person_weight"][keep],
+        weight[keep],
+        (earnings - raw["employment_income"])[keep],
     )
     provenance.update(
         {
@@ -717,13 +835,13 @@ def extract_person_records(year=YEAR, cache=None):
             "person_records_used": int(keep.sum()),
             "rate_not_computed": {
                 "records": int(skipped.sum()),
-                "weighted_workers": float(raw["person_weight"][skipped].sum()),
-                "total_earnings": float(
-                    raw["person_weight"][skipped] @ earnings[skipped]
-                ),
+                "weighted_workers": float(weight[skipped].sum()),
+                "total_earnings": float(weight[skipped] @ earnings[skipped]),
             },
+            # Net of losses and for everyone, to compare with tax statistics.
+            "net_self_employment_income": float(weight @ net_self_employment),
             "records_sha256": records.digest(),
-            "microdata_extracted_at_utc": extracted_at.isoformat(),
+            "microdata_extracted_at_utc": bundle["cache"]["extracted_at_utc"],
         }
     )
     return records, provenance

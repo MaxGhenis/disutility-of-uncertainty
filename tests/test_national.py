@@ -8,7 +8,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from taxuncertainty.analysis import national
+from taxuncertainty.analysis import national, policyengine_budgets
 from taxuncertainty.analysis.calibration import private_regret_approx
 from taxuncertainty.analysis.national import (
     OUTCOMES,
@@ -468,12 +468,13 @@ def _solve(nation, households, adults):
     return part
 
 
-def _plan(nation, size):
+def _plan(nation, size, raises=10**6):
     return plan_parts(
         nation["household_id"],
         nation["adult_earnings_index"],
         eligible_earners(nation),
         size,
+        raises,
     )
 
 
@@ -481,21 +482,23 @@ class TestParts:
     """Running the population in household-closed parts changes nothing."""
 
     @settings(max_examples=60)
-    @given(nations(), st.integers(1, 30))
-    def test_each_needed_household_is_in_one_part(self, nation, size):
-        plan = _plan(nation, size)
+    @given(nations(), st.integers(1, 30), st.integers(1, 60))
+    def test_each_needed_household_is_in_one_part(self, nation, size, raises):
+        plan = _plan(nation, size, raises)
         eligible = eligible_earners(nation)
         planned = np.concatenate([h for h, _ in plan] or [np.array([], int)])
         assert sorted(planned) == sorted(set(nation["household_id"][eligible]))
         for households, adults in plan:
             assert 1 <= len(households) <= size
+            assert len(households) == 1 or len(households) * adults <= raises
             inside = eligible & np.isin(nation["household_id"], households)
             assert nation["adult_earnings_index"][inside].max() == adults
 
     @settings(max_examples=60)
-    @given(nations(), st.integers(1, 30))
-    def test_every_eligible_earner_keeps_their_own_rate(self, nation, size):
-        parts = [_solve(nation, h, adults) for h, adults in _plan(nation, size)]
+    @given(nations(), st.integers(1, 30), st.integers(1, 60))
+    def test_every_eligible_earner_keeps_their_own_rate(self, nation, size, raises):
+        plan = _plan(nation, size, raises)
+        parts = [_solve(nation, h, adults) for h, adults in plan]
         raw = combine_parts(nation, parts)
         eligible = eligible_earners(nation)
         assert np.all(raw["marginal_tax_rate_computed"][eligible] == 1)
@@ -518,7 +521,9 @@ class TestParts:
             "age": np.full(4, 40.0),
             "adult_earnings_index": np.array([1.0, 2.0, 1.0, 1.0]),
         }
-        return nation, [_solve(nation, h, a) for h, a in _plan(nation, 1)]
+        parts = [_solve(nation, h, a) for h, a in _plan(nation, 1)]
+        assert [len(p["person_id"]) for p in parts] == [1, 1, 2]
+        return nation, parts
 
     def test_rejects_a_missing_part(self, split):
         nation, parts = split
@@ -534,6 +539,34 @@ class TestParts:
         nation, parts = split
         parts[0]["person_id"] = parts[0]["person_id"] + 500
         with pytest.raises(ValueError, match="does not"):
+            combine_parts(nation, parts)
+
+    def test_rejects_an_eligible_earner_without_a_computed_rate(self, split):
+        """Review finding: a placeholder zero must never pass as a rate."""
+        nation, parts = split
+        parts[2] = _solve(nation, [1], 1)
+        with pytest.raises(ValueError, match="no computed marginal rate"):
+            combine_parts(nation, parts)
+
+    def test_keeps_a_computed_rate_of_zero(self, split):
+        nation, parts = split
+        for part in parts:
+            part["marginal_tax_rate"] = np.zeros(len(part["person_id"]))
+        raw = combine_parts(nation, parts)
+        assert np.all(raw["marginal_tax_rate_computed"] == 1)
+
+    @pytest.mark.parametrize("name", national.RAW_VARIABLES)
+    def test_rejects_a_value_that_would_be_repeated(self, split, name):
+        """Review finding: one value must not be spread over several people."""
+        nation, parts = split
+        parts[2][name] = parts[2][name][:1]
+        with pytest.raises(ValueError, match="one value per person"):
+            combine_parts(nation, parts)
+
+    def test_rejects_part_of_a_household(self, split):
+        nation, parts = split
+        parts[2] = {name: values[:1] for name, values in parts[2].items()}
+        with pytest.raises(ValueError, match="some members"):
             combine_parts(nation, parts)
 
     @pytest.mark.parametrize("name", national.NATIONAL_VARIABLES)
@@ -579,17 +612,23 @@ class TestParts:
         monkeypatch.setattr(national, "_simulate_nation", nation_and_bundle)
         monkeypatch.setattr(national, "_simulate_part", part)
         monkeypatch.setattr(national, "_in_new_process", lambda f, *args: f(*args))
-        provenance = {"package_versions": {"policyengine-us": "1"}}
+        provenance = {
+            "package_versions": {"policyengine-us": "1"},
+            "bundle_manifest_sha256": "b" * 64,
+        }
         with pytest.raises(KeyboardInterrupt):
             national._simulate(2024, provenance, tmp_path, size=4)
         raw, bundle = national._simulate(2024, provenance, tmp_path, size=4)
         assert calls == [4, 4, 4, 4]  # Two finished, one interrupted, one rerun.
         assert np.array_equal(raw["marginal_tax_rate"], _true_rate(np.arange(n)))
         assert bundle["household_parts"]["parts"] == 3
-        # Another model version must not reuse them.
-        provenance = {"package_versions": {"policyengine-us": "2"}}
+        # Another model version or another extraction must not reuse them.
+        provenance["package_versions"] = {"policyengine-us": "2"}
         national._simulate(2024, provenance, tmp_path, size=4)
         assert calls == [4] * 7
+        monkeypatch.setattr(national, "EXTRACTION_VERSION", -1)
+        national._simulate(2024, provenance, tmp_path, size=4)
+        assert calls == [4] * 10
 
 
 class TestExtraction:
@@ -605,8 +644,8 @@ class TestExtraction:
             "marginal_tax_rate": np.array([0.0, -0.1, 0.25, 0.35, 1.2, 0.0, 0.4]),
             "person_weight": np.array([5.0, 2.0, 3.0, 1.0, 1.0, 4.0, 2.0]),
             "age": np.array([40.0, 30.0, 45.0, 50.0, 70.0, 22.0, 33.0]),
-            "adult_earnings_index": np.array([1.0, 1.0, 2.0, 1.0, 1.0, 3.0, 1.0]),
-            "marginal_tax_rate_computed": np.array([1.0, 1, 1, 1, 1, 0, 1]),
+            "adult_earnings_index": np.array([1.0, 1.0, 2.0, 1.0, 1.0, 2.0, 1.0]),
+            "marginal_tax_rate_computed": np.array([1.0, 1, 1, 1, 1, 1, 1]),
         }
         manifest = _fake_provenance()["bundle_manifest"]
         bundle = {
@@ -619,37 +658,53 @@ class TestExtraction:
         }
 
         def simulate(year, provenance, parts_directory=None):
-            calls.append(year)
+            calls.append((year, raw))
             return {k: v.copy() for k, v in raw.items()}, bundle
 
+        versions = _fake_provenance()["package_versions"]
         monkeypatch.setattr(national, "_simulate", simulate)
         monkeypatch.setattr(
             "taxuncertainty.analysis.policyengine_budgets._installed_provenance",
             lambda: {
                 "bundle_manifest": manifest,
-                "package_versions": _fake_provenance()["package_versions"],
+                "bundle_manifest_sha256": "c" * 64,
+                "package_versions": versions,
                 "population_dataset_used": False,
             },
         )
         return calls
 
-    def test_filters_and_reports_uncomputed_rates(self, fake_simulation, tmp_path):
+    def test_filters_and_measures_earnings(self, fake_simulation, tmp_path):
         cache = tmp_path / "records.npz"
         records, provenance = national.extract_person_records(2024, cache)
-        # Age 70 and zero earnings are dropped; index 3 has no computed rate.
-        # A self-employed-only earner is kept.
+        # Age 70 and zero earnings are dropped; a self-employed-only earner and
+        # a computed rate of zero are kept.
         assert provenance["person_records_eligible"] == 5
-        assert provenance["person_records_used"] == 4
-        assert provenance["rate_not_computed"]["records"] == 1
-        assert provenance["rate_not_computed"]["weighted_workers"] == 4.0
-        assert list(records.marginal_tax_rate) == [-0.1, 0.25, 0.35, 0.4]
+        assert provenance["person_records_used"] == 5
+        assert provenance["rate_not_computed"]["records"] == 0
+        assert list(records.marginal_tax_rate) == [-0.1, 0.25, 0.35, 0.0, 0.4]
         # Earnings add positive self-employment income; losses are ignored.
-        assert list(records.earnings) == [25e3, 50e3, 91e3, 12e3]
+        assert list(records.earnings) == [25e3, 50e3, 91e3, 40e3, 12e3]
+        assert list(records.self_employment) == [5e3, 0, 1e3, 0, 12e3]
+        # The comparison total counts losses: 2*5 - 3*8 + 1*1 + 2*12 thousand.
+        assert provenance["net_self_employment_income"] == 11e3
         assert provenance["records_sha256"] == records.digest()
-        # A second call reads the cache instead of simulating again.
-        again, _ = national.extract_person_records(2024, cache)
-        assert fake_simulation == [2024]
+        # A second call reads the cache, with its own date, instead.
+        again, second = national.extract_person_records(2024, cache)
+        assert len(fake_simulation) == 1
         assert again.digest() == records.digest()
+        os.utime(cache, (0, 0))
+        _, touched = national.extract_person_records(2024, cache)
+        for later in (second, touched):
+            key = "microdata_extracted_at_utc"
+            assert later[key] == provenance[key]
+
+    def test_stops_when_an_earner_has_no_computed_rate(self, fake_simulation, tmp_path):
+        cache = tmp_path / "records.npz"
+        national.extract_person_records(2024, cache)
+        fake_simulation[0][1]["marginal_tax_rate_computed"][5] = 0
+        with pytest.raises(ValueError, match="1 eligible earners"):
+            national.extract_person_records(2024)
 
     def test_rejects_cache_for_another_year(self, fake_simulation, tmp_path):
         """Review finding: a 2024 cache must not be relabeled as 2025."""
@@ -658,12 +713,37 @@ class TestExtraction:
         with pytest.raises(ValueError, match="2025"):
             national.extract_person_records(2025, cache)
 
+    @pytest.mark.parametrize("change", ["package", "bundle", "extraction", "arrays"])
+    def test_rejects_cache_from_anything_else(
+        self, fake_simulation, tmp_path, monkeypatch, change
+    ):
+        """Review finding: an old cache took on the installed model version."""
+        cache = tmp_path / "records.npz"
+        national.extract_person_records(2024, cache)
+        module = "taxuncertainty.analysis.policyengine_budgets._installed_provenance"
+        installed = policyengine_budgets._installed_provenance()
+        if change == "package":
+            versions = {**installed["package_versions"], "policyengine-us": "9.9.9"}
+            installed = {**installed, "package_versions": versions}
+        elif change == "bundle":
+            installed = {**installed, "bundle_manifest_sha256": "d" * 64}
+        elif change == "extraction":
+            monkeypatch.setattr(national, "EXTRACTION_VERSION", -1)
+        else:
+            with np.load(cache) as data:
+                raw = {name: data[name] for name in data.files}
+            raw["marginal_tax_rate"][1] += 0.01
+            np.savez_compressed(cache, **raw)
+        monkeypatch.setattr(module, lambda: installed)
+        with pytest.raises(ValueError, match="records.npz"):
+            national.extract_person_records(2024, cache)
+
     def test_cli_writes_a_loadable_artifact(self, fake_simulation, tmp_path):
         output = tmp_path / "national.json"
         assert national.main(["--output", str(output)]) == 0
         artifact = load_national_estimate(output)
         assert artifact["domain"]["negative_rate"]["records"] == 1
-        assert artifact["totals"]["weighted_workers"] == 6.0
+        assert artifact["totals"]["weighted_workers"] == 10.0
 
     def test_rejects_uncertified_dataset(self, fake_simulation, tmp_path):
         output = tmp_path / "national.json"
