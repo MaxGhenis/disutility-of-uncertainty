@@ -177,7 +177,7 @@ def weighted_percentile(values, weights, percentile):
 
 
 def quantile_labels(records, n_groups=QUINTILES):
-    """Earnings-quantile label (1 to ``n_groups``) for every record.
+    """Endpoint label for each record. Use fractional weights for totals.
 
     Records are ranked by earnings, then marginal rate, then weight, so tied
     records are ordered by their own values rather than by input position.
@@ -192,6 +192,33 @@ def quantile_labels(records, n_groups=QUINTILES):
     labels = np.empty(len(order), dtype=int)
     labels[order] = np.clip(groups, 1, n_groups)
     return labels
+
+
+def _quintile_parts(records):
+    """Yield representative indices and weight inside each fifth of the mass."""
+    order = np.lexsort(
+        (
+            records.weight,
+            records.self_employment,
+            records.marginal_tax_rate,
+            records.earnings,
+        )
+    )
+    # Combine identical workers before intersecting their cumulative weight
+    # intervals with quintile boundaries. Weight breaks ties for reproducibility.
+    distinct = (
+        (np.diff(records.earnings[order]) != 0)
+        | (np.diff(records.marginal_tax_rate[order]) != 0)
+        | (np.diff(records.self_employment[order]) != 0)
+    )
+    starts = np.r_[0, np.flatnonzero(distinct) + 1]
+    weights = np.add.reduceat(records.weight[order], starts, dtype=np.longdouble)
+    edges = np.r_[0, np.cumsum(weights)]
+    bounds = np.linspace(0, edges[-1], QUINTILES + 1)
+    for low, high in zip(bounds[:-1], bounds[1:]):
+        share = np.minimum(edges[1:], high) - np.maximum(edges[:-1], low)
+        keep = share > 0
+        yield order[starts[keep]], share[keep].astype(float)
 
 
 def per_dollar_outcomes(tax_rates, elasticity, beliefs_for):
@@ -316,27 +343,24 @@ def national_estimate(records, elasticity=None, std_error=None):
             "total_earnings": float(records.weight[mask] @ records.earnings[mask]),
         }
 
-    labels = quantile_labels(main)
     quintiles = []
-    for q in range(1, QUINTILES + 1):
-        mask = labels == q
-        row = _sums(main, per_dollar, mask)
-        # A group is empty only when there are fewer records than groups.
+    for q, (idx, weight) in enumerate(_quintile_parts(main), 1):
+        group = PersonRecords(
+            main.earnings[idx],
+            main.marginal_tax_rate[idx],
+            weight,
+            main.self_employment[idx],
+        )
+        row = _sums(group, {name: values[idx] for name, values in per_dollar.items()})
+        # A merged record counts in each quintile receiving some of its weight.
         row.update(
             {
                 "quintile": q,
-                "records": int(mask.sum()),
-                "min_earnings": (
-                    float(main.earnings[mask].min()) if mask.any() else None
-                ),
-                "max_earnings": (
-                    float(main.earnings[mask].max()) if mask.any() else None
-                ),
-                "mean_marginal_rate": (
-                    float(main.weight[mask] @ main.marginal_tax_rate[mask])
-                    / row["weighted_workers"]
-                    if row["weighted_workers"] > 0
-                    else None
+                "records": len(idx),
+                "min_earnings": float(group.earnings[0]),
+                "max_earnings": float(group.earnings[-1]),
+                "mean_marginal_rate": float(
+                    np.average(group.marginal_tax_rate, weights=weight)
                 ),
             }
         )
