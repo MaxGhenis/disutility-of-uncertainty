@@ -2,7 +2,7 @@
   "schema_version": 2,
   "status": "illustrative scenarios and a conditional national aggregation; not an identified national welfare estimate",
   "provenance": {
-    "model_source_sha256": "40ba5eb6616447d7aecfaa58372ddfc489eaa35c5ad1714b9be98bf9eecbe94e",
+    "model_source_sha256": "947e45cb35fbbda31e0e70cf8c651c5b38b6e8641f4b3cb9040569ac83487368",
     "method": "deterministic Gauss-Legendre quadrature with explicit censoring atoms",
     "quadrature_order": 256,
     "seed": 42,
