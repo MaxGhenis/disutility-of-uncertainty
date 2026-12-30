@@ -10,10 +10,12 @@ import sys
 from dataclasses import asdict, replace
 from datetime import datetime
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 
 import numpy as np
 
+from taxuncertainty.analysis.assumption_checks import CHECKS_PATH, assumption_checks
 from taxuncertainty.analysis.calibration import (
     Illustration,
     beliefs_with_rmse,
@@ -21,6 +23,7 @@ from taxuncertainty.analysis.calibration import (
 )
 from taxuncertainty.analysis.national import (
     BUILD_NOTES,
+    content_sha256,
     load_national_estimate,
     national_dataset,
 )
@@ -337,6 +340,7 @@ def compute_results(seed=42):
         "bias_curve": bias_curve,
         "nonlinear_examples": _budget_examples(inputs),
         "household_fixture": _household_fixture(),
+        "assumption_checks": assumption_checks(),
         "national_estimate": _national_summary(),
         "observed_calibration": load_replication(),
         "study1_evidence": load_evidence(),
@@ -673,7 +677,125 @@ def paper_artifacts(results):
         ),
     }
     artifacts.update(_national_tables(results, money))
+    artifacts.update(_assumption_tables(results, money))
     return artifacts
+
+
+def _assumption_tables(results, money):
+    checks = results["assumption_checks"]
+    tables = {}
+
+    def add(name, headers, rows, caption):
+        tables[f"generated/{name}.md"] = _table(
+            headers,
+            rows,
+            caption + " Elasticity is 0.33. A negative loss is a gain.",
+            f"tbl-{name}",
+        )
+
+    def points(x):
+        return f"{100 * x:.3f}"
+
+    add(
+        "break-even",
+        ["Rate", "RMSE (pp)", "Exact mean (pp)", "Approximate mean (pp)"],
+        [
+            [
+                f'{r["tax_rate"]:.0%}',
+                f'{100 * r["rmse"]:.0f}',
+                points(r["exact"]),
+                points(r["approximate"]),
+            ]
+            for r in checks["break_even"]
+        ],
+        "Latent mean at zero social loss with revenue valued at par. "
+        "Exact calculations censor normal beliefs at 0 and 1. "
+        "The second-order approximation ignores censoring.",
+    )
+    add(
+        "revenue-value",
+        ["λ", "−3 pp", "0 pp", "+3 pp", "Break-even mean (pp)"],
+        [
+            [
+                str(r["value"]),
+                *map(money, r["losses"]),
+                points(r["break_even"]),
+            ]
+            for r in checks["revenue_value"]
+        ],
+        "Annual social loss in dollars by latent mean at a 30% rate and "
+        "12 pp RMSE. Each revenue dollar is worth λ dollars. At −3 pp, "
+        f'loss vanishes at λ = {checks["critical_value"]:.4f}.',
+    )
+    add(
+        "observed-earnings",
+        ["Rate", "Mean (pp)", "Earnings ratio m", "Informed", "Average"],
+        [
+            [
+                f'{r["tax_rate"]:.0%}',
+                f'{100 * r["mean_error"]:.0f}',
+                f'{r["m"]:.5f}',
+                money(r["social_loss"]),
+                money(r["observed_loss"]),
+            ]
+            for r in checks["observed_earnings"]
+        ],
+        "Annual social loss in dollars treating 55,000 dollars as informed "
+        "earnings or average mistaken earnings. The latter divides loss by m, "
+        "the ratio of average to informed earnings. Latent RMSE is 12 pp.",
+    )
+    shape = checks["budget_shape"]
+    add(
+        "budget-shape",
+        ["Budget", "Mean (pp)", "Private regret", "Revenue change", "Social loss"],
+        [
+            [
+                r["budget"],
+                f'{100 * r["mean_error"]:.0f}',
+                money(r["private_regret"]),
+                money(r["revenue_change"]),
+                money(r["social_loss"]),
+            ]
+            for r in shape["rows"]
+        ],
+        "Annual dollars for one Texas adult excluding health benefits. "
+        "Both grids use 12 pp latent RMSE and censor perceived rates at 0 "
+        f'and 1 around the next 1,000 dollars’ rate of {shape["local_rate"]:.2%}. '
+        "Each budget uses its own informed benchmark.",
+    )
+    if CHECKS_PATH.exists():
+        data = json.loads(CHECKS_PATH.read_text())
+        nat = results["national_estimate"]
+        if data["artifact_sha256"] != content_sha256(data):
+            raise ValueError("Invalid national checks hash")
+        provenance = data["provenance"]
+        if provenance["records_sha256"] != nat["records_sha256"]:
+            raise ValueError("National checks use different records")
+        versions = provenance["package_versions"]
+        build = national_dataset(provenance)["build_id"]
+        date = provenance["microdata_extracted_at_utc"][:10]
+        add(
+            "national-checks",
+            ["Mean (pp)", "Informed", "Average", "Lower −3", "Lower +3"],
+            [
+                [
+                    f'{100 * r["mean_error"]:.0f}',
+                    *(
+                        _billions(r[key])
+                        for key in ("informed", "observed", "lower_minus", "lower_plus")
+                    ),
+                ]
+                for r in data["rows"]
+            ],
+            "Annual social loss in billions of dollars for rates in [0, 1) "
+            "at 12 pp RMSE. First two columns interpret earnings as informed "
+            "or average. Last two use informed earnings and opposite means "
+            "of ±3 pp across weighted halves regardless of the common mean. "
+            f'PolicyEngine {versions["policyengine"]}, '
+            f'policyengine-us {versions["policyengine-us"]}, '
+            f'policyengine-core {versions["policyengine-core"]}, {build}, {date}.',
+        )
+    return tables
 
 
 def _billions(value):
@@ -910,8 +1032,42 @@ def _national_tables(results, money):
     }
 
 
-def generate_figures(results, paper_dir):
-    """Export publication figures with Matplotlib; no interactive runtime needed."""
+def _mean_error_figure(checks, plt):
+    curve = checks["curve"]
+    root = next(r["break_even"] for r in checks["revenue_value"] if r["value"] == 1)
+    fig, ax = plt.subplots(figsize=(7.1, 3.7), layout="constrained")
+    ax.axhline(0, color="#555555", lw=0.9)
+    ax.axvline(100 * root, color="#777777", ls=":", lw=1.4)
+    for key, label, color, style in [
+        ("private_regret", "Private regret", "#346888", "--"),
+        ("revenue_change", "Revenue change", "#649178", "-."),
+        ("social_loss", "Social loss", "#a45345", "-"),
+    ]:
+        ax.plot(
+            [100 * row["mean_error"] for row in curve],
+            [row[key] for row in curve],
+            color=color,
+            label=label,
+            ls=style,
+            lw=2.2,
+        )
+    ax.plot(100 * root, 0, "ko", ms=5)
+    ax.annotate(
+        f"Break-even\n{100 * root:.2f} pp",
+        (100 * root, 0),
+        xytext=(10, -42),
+        textcoords="offset points",
+    )
+    ax.set_xlabel("Latent mean error (percentage points)")
+    ax.set_ylabel("Annual dollars per worker")
+    ax.legend(frameon=False, ncol=3, loc="upper center", bbox_to_anchor=(0.5, 1.16))
+    buffer = BytesIO()
+    fig.savefig(buffer, format="png", dpi=190)
+    plt.close(fig)
+    return buffer.getvalue()
+
+
+def _paper_plot():
     import matplotlib
 
     matplotlib.use("Agg")
@@ -926,6 +1082,12 @@ def generate_figures(results, paper_dir):
             "svg.hashsalt": "taxuncertainty-v2",
         }
     )
+    return plt
+
+
+def generate_figures(results, paper_dir):
+    """Export publication figures with Matplotlib; no interactive runtime needed."""
+    plt = _paper_plot()
     folder = Path(paper_dir) / "generated"
     folder.mkdir(parents=True, exist_ok=True)
     selected = [
@@ -985,6 +1147,9 @@ def generate_figures(results, paper_dir):
     axes[1].legend(frameon=False, fontsize=8)
     fig.savefig(folder / "robustness.png", dpi=190)
     plt.close(fig)
+    (folder / "mean-error.png").write_bytes(
+        _mean_error_figure(results["assumption_checks"], plt)
+    )
     (folder / "figures.json").write_text(
         _json(
             {
@@ -992,7 +1157,7 @@ def generate_figures(results, paper_dir):
                 "seed": results["provenance"]["seed"],
                 "files": {
                     name: sha256((folder / name).read_bytes()).hexdigest()
-                    for name in ("welfare.png", "robustness.png")
+                    for name in ("welfare.png", "robustness.png", "mean-error.png")
                 },
             }
         )
@@ -1040,6 +1205,14 @@ def check_artifacts(results, output_path, paper_dir):
         recorded = json.loads(manifest.read_text()) if manifest.exists() else {}
         if any(recorded.get(key) != value for key, value in expected.items()):
             stale.append(str(manifest))
+        # The new figure is built on demand. Check its rendering even in a
+        # source-only checkout, and check any existing export for corruption.
+        figure = paper_dir / "generated/mean-error.png"
+        rendered = _mean_error_figure(results["assumption_checks"], _paper_plot())
+        if sha256(rendered).hexdigest() != recorded.get("files", {}).get(
+            figure.name
+        ) or (figure.exists() and figure.read_bytes() != rendered):
+            stale.append(str(figure))
         for name in ("welfare.png", "robustness.png"):
             path = paper_dir / "generated" / name
             if not path.exists() or sha256(

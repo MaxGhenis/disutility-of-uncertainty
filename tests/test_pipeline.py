@@ -209,3 +209,19 @@ def test_national_summary_is_additive_and_follows_into_paper(results):
         if line.startswith("| ") and line[2].isdigit()
     ]
     assert sum(shares) == pytest.approx(100, abs=0.3)
+
+
+def test_assumption_outputs(results):
+    checks = results["assumption_checks"]
+    curve = checks["curve"]
+    assert [r["mean_error"] for r in curve] == [i / 200 for i in range(-16, 17)]
+    baseline = results["scenarios"][1]["worker"]
+    for key in ("private_regret", "revenue_change", "social_loss"):
+        assert curve[16][key] == baseline[key]
+    tables = paper_artifacts(results)
+    for name in ("break-even", "revenue-value", "observed-earnings", "budget-shape"):
+        table = tables[f"generated/{name}.md"]
+        assert f"{{#tbl-{name}}}" in table
+        assert "negative loss is a gain" in table
+    if not Path("src/taxuncertainty/data/national_checks.json").exists():
+        assert "generated/national-checks.md" not in tables
