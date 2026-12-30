@@ -783,6 +783,21 @@ def _read_cache(cache, year, provenance):
     for name, value in _cache_identity(year, provenance).items():
         if stored.get(name) != value:
             raise ValueError(f"{cache} has {name} {stored.get(name)}, not {value}")
+    release = provenance["bundle_manifest"]["data_releases"]["us"]
+    certified = release["certified_data_artifact"]
+    for field, key in (
+        ("runtime_dataset_sha256", "sha256"),
+        ("certified_data_build_id", "build_id"),
+        ("runtime_dataset_uri", "uri"),
+    ):
+        if not certified.get(key) or bundle.get(field) != certified[key]:
+            raise ValueError(f"{cache} has uncertified {field}")
+    try:
+        extracted = datetime.fromisoformat(stored.get("extracted_at_utc"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{cache} has invalid extracted_at_utc") from exc
+    if extracted.utcoffset() != timezone.utc.utcoffset(None):
+        raise ValueError(f"{cache} needs extracted_at_utc in UTC")
     with np.load(cache) as data:
         raw = {name: np.asarray(data[name], dtype=float) for name in RAW_VARIABLES}
     if _arrays_sha256(raw) != stored["raw_sha256"]:

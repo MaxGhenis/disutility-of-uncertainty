@@ -322,7 +322,11 @@ def _fake_provenance():
         "data_releases": {
             "us": {
                 "model_package": {"version": "1.764.6"},
-                "certified_data_artifact": {"sha256": "a" * 64},
+                "certified_data_artifact": {
+                    "sha256": "a" * 64,
+                    "build_id": "example-build",
+                    "uri": "hf://example",
+                },
             }
         },
     }
