@@ -846,3 +846,11 @@ def test_batched_worker_matches_scalar(rates, mean, eps):
     expected = per_dollar_outcomes(rates, eps, lambda rate: beliefs)
     for name in OUTCOMES:
         np.testing.assert_allclose(actual[name], expected[name], rtol=1e-12, atol=0)
+
+
+def test_break_even_near_upper_bound():
+    records = PersonRecords([100], [0.99], [1])
+    root = national_estimate(records)["break_even_bias"]
+    mean = root["mean_error"]
+    assert 0 < mean < root["bracket"][1]
+    assert abs(direct_outcomes(records, mean, 0.12)["social_loss"]) <= root["tolerance"]

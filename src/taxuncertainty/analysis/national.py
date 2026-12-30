@@ -338,11 +338,12 @@ def belief_scenarios(main, elasticity, std_error, totals):
     return rows
 
 
-def break_even_bias(records, bracket=(-0.12, 0.0)):
+def break_even_bias(records, bracket=(-0.12, 0.12)):
     """Bisect exact aggregate loss to one part per trillion of earnings.
 
-    At the lower default endpoint beliefs are deterministic. A population
-    with only zero rates can break even exactly at that endpoint.
+    Use the full feasible mean range at fixed RMSE. Near confiscatory
+    rates the root can be positive. A population with only zero rates
+    breaks even exactly at the lower endpoint.
     """
     rates = records.marginal_tax_rate
     keep = (rates >= 0) & (rates < 1) & (records.weight > 0)
