@@ -4,9 +4,9 @@ This module applies the note's per-worker model to every working-age earner
 in the managed PolicyEngine-US population microsimulation. It replaces the
 retired clipped-MTR calculation (``analysis.empirical``) with these rules:
 
-- Each person's marginal tax rate, as computed by PolicyEngine, is the slope
-  of a locally linear budget; observed earnings are their informed earnings.
-  PolicyEngine's ``marginal_tax_rate`` is one minus the change in household
+- The local budget slope is one minus the marginal tax rate. Observed
+  earnings are informed earnings. PolicyEngine's ``marginal_tax_rate``
+  is one minus the forward change in household
   net income per dollar of added earnings (excluding Medicaid and other
   health benefits, but counting the premium tax credit), when
   the person's earnings rise by the ``marginal_tax_rate_delta`` parameter
@@ -17,7 +17,7 @@ retired clipped-MTR calculation (``analysis.empirical``) with these rules:
   is computed only for the ``marginal_tax_rate_adults`` (two) highest-earning
   adults in each household and is zero by construction for everyone else, so
   the extraction raises that limit to cover every eligible earner and
-  reports any record still without a computed rate separately. The model
+  stops if any eligible earner still lacks a computed rate. The model
   does not see benefit cliffs or other nonlinearities beyond the local
   slope.
 - Expected private regret, revenue change and social loss come from exact
@@ -29,9 +29,11 @@ retired clipped-MTR calculation (``analysis.empirical``) with these rules:
   earnings; a negative rate lies below the default perceived-rate bounds.
   A sensitivity variant removes the lower belief bound for every worker,
   which lets negative-rate workers enter.
-- Households are independent in PolicyEngine, so the extraction runs them in
-  closed parts that need far less memory than one national run. Each part's
-  inputs, weights and earnings ranks must equal the national calculation's.
+- To save memory, extraction runs households in parts. PolicyEngine guards
+  five known population totals and checks for units or Medicaid claiming
+  links spanning households. We check IDs, weights, earnings and ranks
+  against the national calculation. We assume no other formula reads
+  across households.
 - Zero-weight records carry no population mass and are dropped before any
   weighted statistic.
 - Every group total is a sum of per-person amounts, so quintile and band
@@ -537,8 +539,8 @@ def plan_parts(
     """Split the households with an eligible earner into closed parts.
 
     PolicyEngine finds a marginal rate by raising one adult's earnings in
-    every household and re-simulating, once per adult rank. Households are
-    independent, so each part can stop at the highest rank that its own
+    every household and re-simulating, once per adult rank. Assuming household
+    independence, each part can stop at the highest rank that its own
     eligible earners hold. Sorting households by that rank keeps the few that
     need many re-simulations together. A part holds at most ``size``
     households, and fewer when households times rank would pass ``raises``.
@@ -571,8 +573,8 @@ def combine_parts(national, parts):
 
     ``national`` and every part map variable names to person arrays, with
     ``person_id``. The parts' inputs, weights and adult ranks must equal the
-    national calculation exactly, which shows that dividing the population
-    changed nothing they depend on. People outside every part keep a rate of
+    national calculation exactly. These checks alone cannot establish that
+    rates are independent across households. People outside every part keep a rate of
     zero and ``marginal_tax_rate_computed`` false. Every eligible earner must
     have a computed rate, which may itself be zero.
     """
@@ -664,8 +666,8 @@ def marginal_rates(sim, year, adults):
     """Person values with rates for the ``adults`` highest earners per household.
 
     ``sim`` holds a closed set of households and has calculated nothing yet.
-    PolicyEngine's guard for such sets stops the calculation if any formula
-    reads a total or ranking across households, in a re-simulation too.
+    PolicyEngine guards five known population totals. Other dependencies
+    across households would invalidate the assumption behind this split.
     """
     from policyengine_us.tools.calculate_chunked import _guard
 
