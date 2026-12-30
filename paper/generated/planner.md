@@ -7,6 +7,6 @@
 | Bias -3 pp | 0.00 | 45.63 |
 | Bias -6 pp | 0.00 | 48.50 |
 | Bias +3 pp | 0.00 | 40.48 |
-| Certain -1 pp | 0.00 to 1.00 | 45.38 |
+| Certain -1 pp | 0.00 | 45.38 |
 
-: Best linear tax rates on the specified grid over 0% to 80%. Zero is a search boundary, not a claim about an unconstrained optimum. A range means that welfare is the same at every rate in it. {#tbl-planner}
+: Best linear tax rates on the specified grid over 0% to 80%. Zero is a search boundary, not a claim about an unconstrained optimum. Where rates give numerically equal welfare, the lowest is shown. {#tbl-planner}

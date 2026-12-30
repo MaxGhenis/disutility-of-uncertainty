@@ -2,7 +2,7 @@
   "schema_version": 2,
   "status": "illustrative scenarios and a conditional national aggregation; not an identified national welfare estimate",
   "provenance": {
-    "model_source_sha256": "b64a6436a2438b4560cf79744064b5acfa6dc477c820b68f559599f53821f6b4",
+    "model_source_sha256": "40ba5eb6616447d7aecfaa58372ddfc489eaa35c5ad1714b9be98bf9eecbe94e",
     "method": "deterministic Gauss-Legendre quadrature with explicit censoring atoms",
     "quadrature_order": 256,
     "seed": 42,
@@ -220,11 +220,7 @@
             0.8
           ],
           "social_weights": "equal",
-          "grid_resolution": 0.000125,
-          "tied_rates": [
-            0.0,
-            0.0
-          ]
+          "grid_resolution": 0.000125
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -257,11 +253,7 @@
             0.8
           ],
           "social_weights": "equal",
-          "grid_resolution": 0.000125,
-          "tied_rates": [
-            0.0,
-            0.0
-          ]
+          "grid_resolution": 0.000125
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -294,11 +286,7 @@
             0.8
           ],
           "social_weights": "equal",
-          "grid_resolution": 0.000125,
-          "tied_rates": [
-            0.0,
-            0.0
-          ]
+          "grid_resolution": 0.000125
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -331,11 +319,7 @@
             0.8
           ],
           "social_weights": "equal",
-          "grid_resolution": 0.000125,
-          "tied_rates": [
-            0.0,
-            0.0
-          ]
+          "grid_resolution": 0.000125
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -368,11 +352,7 @@
             0.8
           ],
           "social_weights": "equal",
-          "grid_resolution": 0.000125,
-          "tied_rates": [
-            0.0,
-            0.0
-          ]
+          "grid_resolution": 0.000125
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -405,11 +385,7 @@
             0.8
           ],
           "social_weights": "equal",
-          "grid_resolution": 0.000125,
-          "tied_rates": [
-            0.0,
-            0.01
-          ]
+          "grid_resolution": 0.000125
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -444,11 +420,7 @@
             0.8
           ],
           "social_weights": "inverse_wage",
-          "grid_resolution": 0.0002500000000000002,
-          "tied_rates": [
-            0.44525000000000003,
-            0.44525000000000003
-          ]
+          "grid_resolution": 0.0002500000000000002
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -481,11 +453,7 @@
             0.8
           ],
           "social_weights": "inverse_wage",
-          "grid_resolution": 0.0002500000000000002,
-          "tied_rates": [
-            0.42925,
-            0.42925
-          ]
+          "grid_resolution": 0.0002500000000000002
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -518,11 +486,7 @@
             0.8
           ],
           "social_weights": "inverse_wage",
-          "grid_resolution": 0.0002500000000000002,
-          "tied_rates": [
-            0.45625000000000004,
-            0.45625000000000004
-          ]
+          "grid_resolution": 0.0002500000000000002
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -555,11 +519,7 @@
             0.8
           ],
           "social_weights": "inverse_wage",
-          "grid_resolution": 0.0002500000000000002,
-          "tied_rates": [
-            0.485,
-            0.485
-          ]
+          "grid_resolution": 0.0002500000000000002
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -592,11 +552,7 @@
             0.8
           ],
           "social_weights": "inverse_wage",
-          "grid_resolution": 0.0002500000000000002,
-          "tied_rates": [
-            0.40475000000000005,
-            0.40475000000000005
-          ]
+          "grid_resolution": 0.0002500000000000002
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -629,11 +585,7 @@
             0.8
           ],
           "social_weights": "inverse_wage",
-          "grid_resolution": 0.0002500000000000002,
-          "tied_rates": [
-            0.45375,
-            0.45375
-          ]
+          "grid_resolution": 0.0002500000000000002
         },
         "at_reference_tax": {
           "tax_rate": 0.3,
@@ -2153,35 +2105,36 @@
   },
   "national_estimate": {
     "status": "conditional national aggregation of the illustrative model; not an identified welfare estimate",
-    "artifact_sha256": "81afae161fab413e18d19af1256677499023b6179c19811ca7303e4b8cdc2238",
+    "artifact_sha256": "53ab4db6920a01d22fc97045f8b3163945539b1f5342281540ac3d89acbd6dbb",
     "package_versions": {
       "numpy": "2.5.2",
-      "policyengine": "5.3.0",
-      "policyengine-core": "3.30.1",
-      "policyengine-us": "1.764.6"
+      "policyengine": "6.31.4",
+      "policyengine-core": "3.49.22",
+      "policyengine-us": "2.230.2"
     },
     "dataset": {
-      "name": "populace_us_2024",
-      "uri": "hf://policyengine/populace-us/populace_us_2024.h5@populace-us-2024-buildp-sparse-rmloss100-cae8640-20260728T011454Z",
-      "sha256": "48b9d479fb4fd1c3537f9383ce4697d130b6f618658409d74f6233c43b994c7e",
-      "build_id": "populace-us-2024-buildp-sparse-rmloss100-cae8640-20260728T011454Z",
+      "name": "microcosm_us_2024",
+      "uri": "hf://policyengine/populace-us/releases/microcosm-us-2024-national/populace-us-2024-3b3de63-5f8ee819d241-20261216T170247Z/microcosm_us_2024.h5@2155df16b8cae2c30b30000355835a3a2d2c2a19",
+      "sha256": "23f749c812fca2c4674a51ec82d9e03c223816d26f72f3617f3856d602647f08",
+      "build_id": "populace-us-2024-3b3de63-5f8ee819d241-20261216T170247Z",
       "marginal_tax_rate_settings": {
-        "adults": 10,
+        "adults": 9,
         "default_adults": 2,
         "delta": 1000.0
       }
     },
     "year": 2024,
-    "person_records_total": 166321,
-    "person_records_eligible": 77056,
-    "person_records_used": 77056,
+    "person_records_total": 283507,
+    "person_records_eligible": 128873,
+    "person_records_used": 128873,
     "rate_not_computed": {
       "records": 0,
       "total_earnings": 0.0,
       "weighted_workers": 0.0
     },
-    "microdata_extracted_at_utc": "2026-09-27T13:01:59.998449+00:00",
-    "records_sha256": "b1ef5aa7b8ef0664f94d7b2d473940e70879310c287b0830f5c24bcf7cdc5409",
+    "microdata_extracted_at_utc": "2026-12-25T22:00:51.636234+00:00",
+    "net_self_employment_income": 913821570030.4924,
+    "records_sha256": "efa8892e1e886adbc2b0a934c66be50d1cf5a056102a156b673fb1e6bb3a035e",
     "assumptions": {
       "budget": "locally linear with slope one minus each person's PolicyEngine marginal tax rate; observed earnings (employment plus positive self-employment income) are informed earnings",
       "elasticity": 0.33,
@@ -2197,334 +2150,340 @@
     },
     "domain": {
       "in_domain": {
-        "records": 75001,
-        "total_earnings": 10453194013385.3,
-        "weighted_workers": 159466185.7107607
+        "records": 126399,
+        "total_earnings": 10897365981631.965,
+        "weighted_workers": 160361951.2436173
       },
       "negative_rate": {
-        "records": 1627,
-        "total_earnings": 32414372700.055138,
-        "weighted_workers": 3480132.623993147
+        "records": 1984,
+        "total_earnings": 33809124023.958908,
+        "weighted_workers": 3123818.7770503163
       },
       "rate_at_least_one": {
-        "records": 428,
-        "total_earnings": 19878209593.665268,
-        "weighted_workers": 699442.5416932168
+        "records": 490,
+        "total_earnings": 23975715046.19823,
+        "weighted_workers": 620053.3838436343
       }
     },
     "totals": {
-      "private_regret": 39938629735.34322,
-      "revenue_change": -18872503757.783875,
-      "second_order": 39309974559.03963,
-      "social_loss": 58811133493.127106,
-      "total_earnings": 10453194013385.3,
-      "weighted_workers": 159466185.7107607
+      "private_regret": 42183654478.595566,
+      "revenue_change": -20778737074.263336,
+      "second_order": 41397621855.05212,
+      "social_loss": 62962391552.8589,
+      "total_earnings": 10897365981631.965,
+      "weighted_workers": 160361951.2436173
     },
     "subsidy_inclusive": {
-      "private_regret": 40582023597.53627,
-      "revenue_change": -18425532139.202274,
-      "second_order": 39372421303.47497,
-      "social_loss": 59007555736.73854,
-      "total_earnings": 10485608386085.355,
-      "weighted_workers": 162946318.33475387
+      "private_regret": 42748209534.69796,
+      "revenue_change": -20372455226.393974,
+      "second_order": 41459619952.53026,
+      "social_loss": 63120664761.09193,
+      "total_earnings": 10931175105655.922,
+      "weighted_workers": 163485770.0206676
     },
     "quintiles": [
       {
-        "max_earnings": 19411.739868164062,
-        "mean_marginal_rate": 0.24029025358775938,
-        "min_earnings": 0.3965558111667633,
-        "private_regret": 1097137563.4077847,
+        "max_earnings": 20000.0,
+        "mean_marginal_rate": 0.2503944297126549,
+        "min_earnings": 0.3715428113937378,
+        "private_regret": 1212006866.190134,
         "quintile": 1,
-        "records": 12861,
-        "revenue_change": -682308898.8880733,
-        "second_order": 1295684665.7288704,
-        "social_loss": 1779446462.295858,
-        "total_earnings": 323864667815.59155,
-        "weighted_workers": 31891245.922849443
+        "records": 22094,
+        "revenue_change": -816900688.2823284,
+        "second_order": 1254316634.324295,
+        "social_loss": 2028907554.4724624,
+        "total_earnings": 349728373680.10065,
+        "weighted_workers": 32071760.284731045
       },
       {
-        "max_earnings": 34000.0,
-        "mean_marginal_rate": 0.28464876652453397,
-        "min_earnings": 19411.739868164062,
-        "private_regret": 3013957668.7963543,
+        "max_earnings": 37300.2265625,
+        "mean_marginal_rate": 0.304808459319079,
+        "min_earnings": 20000.0,
+        "private_regret": 3540081316.9403286,
         "quintile": 2,
-        "records": 14488,
-        "revenue_change": -2018155157.3395019,
-        "second_order": 2985943589.1975846,
-        "social_loss": 5032112826.135857,
-        "total_earnings": 825877462587.2163,
-        "weighted_workers": 31892886.579247307
+        "records": 23418,
+        "revenue_change": -2515892214.340897,
+        "second_order": 3693255499.0478725,
+        "social_loss": 6055973531.281225,
+        "total_earnings": 923627185123.4485,
+        "weighted_workers": 32072580.91285748
       },
       {
-        "max_earnings": 51994.07421875,
-        "mean_marginal_rate": 0.293806375586355,
-        "min_earnings": 34000.0,
-        "private_regret": 4909979709.7125435,
+        "max_earnings": 55911.43359375,
+        "mean_marginal_rate": 0.2984886495294016,
+        "min_earnings": 37301.0,
+        "private_regret": 5367584058.371302,
         "quintile": 3,
-        "records": 15091,
-        "revenue_change": -2478008352.0637817,
-        "second_order": 4918116809.966595,
-        "social_loss": 7387988061.776325,
-        "total_earnings": 1369073097920.5635,
-        "weighted_workers": 31888871.75619083
+        "records": 23349,
+        "revenue_change": -2906025306.2085977,
+        "second_order": 5395633761.060338,
+        "social_loss": 8273609364.579899,
+        "total_earnings": 1482063144067.3638,
+        "weighted_workers": 32072334.506937817
       },
       {
-        "max_earnings": 87036.140625,
-        "mean_marginal_rate": 0.30633004400063585,
-        "min_earnings": 51994.07421875,
-        "private_regret": 7654648692.639017,
+        "max_earnings": 87895.6015625,
+        "mean_marginal_rate": 0.3173541096622067,
+        "min_earnings": 55911.43359375,
+        "private_regret": 8156856681.609379,
         "quintile": 4,
-        "records": 15044,
-        "revenue_change": -2937053759.278949,
-        "second_order": 7643777900.82218,
-        "social_loss": 10591702451.917967,
-        "total_earnings": 2153881981541.228,
-        "weighted_workers": 31891332.53065547
+        "records": 24476,
+        "revenue_change": -3199455672.512288,
+        "second_order": 7996649607.27384,
+        "social_loss": 11356312354.121668,
+        "total_earnings": 2251137386527.9795,
+        "weighted_workers": 32072286.639203455
       },
       {
-        "max_earnings": 3262530.875,
-        "mean_marginal_rate": 0.35777963846051236,
-        "min_earnings": 87037.40625,
-        "private_regret": 23262906100.78753,
+        "max_earnings": 34235368.0,
+        "mean_marginal_rate": 0.35874295753612556,
+        "min_earnings": 87915.03051757812,
+        "private_regret": 23907125555.48442,
         "quintile": 5,
-        "records": 17517,
-        "revenue_change": -10756977590.21357,
-        "second_order": 22466451593.324398,
-        "social_loss": 34019883691.0011,
-        "total_earnings": 5780496803520.702,
-        "weighted_workers": 31901848.92181767
+        "records": 33062,
+        "revenue_change": -11340463192.919228,
+        "second_order": 23057766353.345776,
+        "social_loss": 35247588748.40365,
+        "total_earnings": 5890809892233.07,
+        "weighted_workers": 32072988.89988751
       }
     ],
     "mtr_bands": [
       {
         "rate_max_exclusive": 0.0,
         "rate_min": null,
-        "records": 1627,
-        "total_earnings": 32414372700.055138,
-        "weighted_workers": 3480132.623993147
+        "records": 1984,
+        "total_earnings": 33809124023.958908,
+        "weighted_workers": 3123818.7770503163
       },
       {
-        "private_regret": 301444850.24433625,
+        "private_regret": 142969581.4207421,
         "rate_max_exclusive": 0.1,
         "rate_min": 0.0,
-        "records": 4763,
-        "revenue_change": -99460417.13319986,
-        "second_order": 441399372.47887486,
-        "social_loss": 400905267.37753606,
-        "total_earnings": 172185702291.47015,
-        "weighted_workers": 10858604.583965175
+        "records": 6211,
+        "revenue_change": -47165215.53440432,
+        "second_order": 208850508.92378816,
+        "social_loss": 190134796.95514643,
+        "total_earnings": 81416991027.6531,
+        "weighted_workers": 8569419.104101941
       },
       {
-        "private_regret": 1733651858.30122,
+        "private_regret": 1584128577.9930522,
         "rate_max_exclusive": 0.2,
         "rate_min": 0.1,
-        "records": 7635,
-        "revenue_change": -422786965.46599054,
-        "second_order": 1858605300.2977214,
-        "social_loss": 2156438823.7672105,
-        "total_earnings": 635850018286.9152,
-        "weighted_workers": 19314480.03118451
+        "records": 11387,
+        "revenue_change": -386861716.8510181,
+        "second_order": 1700029722.758219,
+        "social_loss": 1970990294.84407,
+        "total_earnings": 581938194515.2251,
+        "weighted_workers": 17828153.805138484
       },
       {
-        "private_regret": 8924070728.358074,
+        "private_regret": 9510215232.155022,
         "rate_max_exclusive": 0.3,
         "rate_min": 0.2,
-        "records": 27614,
-        "revenue_change": -2345062179.4116297,
-        "second_order": 8940979725.116802,
-        "social_loss": 11269132907.769703,
-        "total_earnings": 2796275150780.2305,
-        "weighted_workers": 57587989.367859855
+        "records": 40719,
+        "revenue_change": -2507847929.8961782,
+        "second_order": 9522743519.179157,
+        "social_loss": 12018063162.0512,
+        "total_earnings": 2973647838588.6284,
+        "weighted_workers": 57304282.15074592
       },
       {
-        "private_regret": 16369832537.076393,
+        "private_regret": 16569289661.507805,
         "rate_max_exclusive": 0.4,
         "rate_min": 0.3,
-        "records": 22690,
-        "revenue_change": -6194621285.677507,
-        "second_order": 15892636377.803053,
-        "social_loss": 22564453822.7539,
-        "total_earnings": 4311979570702.729,
-        "weighted_workers": 47942768.749448165
+        "records": 43539,
+        "revenue_change": -6253454388.971885,
+        "second_order": 16087694330.099316,
+        "social_loss": 22822744050.47969,
+        "total_earnings": 4368890109344.5,
+        "weighted_workers": 49460624.61923322
       },
       {
-        "private_regret": 8392536395.045225,
+        "private_regret": 9682426980.448746,
         "rate_max_exclusive": 0.5,
         "rate_min": 0.4,
-        "records": 8510,
-        "revenue_change": -4545446941.314539,
-        "second_order": 8025834398.704093,
-        "social_loss": 12937983336.359764,
-        "total_earnings": 1886291835817.6826,
-        "weighted_workers": 15260993.155518126
+        "records": 16532,
+        "revenue_change": -5249671069.1982765,
+        "second_order": 9258878404.137135,
+        "social_loss": 14932098049.647022,
+        "total_earnings": 2175160078691.146,
+        "weighted_workers": 18177289.34858642
       },
       {
-        "private_regret": 2840059246.561959,
+        "private_regret": 3181660403.962463,
         "rate_max_exclusive": 0.6,
         "rate_min": 0.5,
-        "records": 2388,
-        "revenue_change": -2225677756.036448,
-        "second_order": 2646846378.8232055,
-        "social_loss": 5065737002.598407,
-        "total_earnings": 521587818920.4596,
-        "weighted_workers": 4729394.1361139435
+        "records": 4805,
+        "revenue_change": -2486546248.299644,
+        "second_order": 2965853968.4267535,
+        "social_loss": 5668206652.262107,
+        "total_earnings": 585460288238.209,
+        "weighted_workers": 4976380.207065327
       },
       {
-        "private_regret": 697142022.8038948,
+        "private_regret": 588426014.0586371,
         "rate_max_exclusive": 0.7,
         "rate_min": 0.6,
-        "records": 782,
-        "revenue_change": -913894834.9417033,
-        "second_order": 592779026.199522,
-        "social_loss": 1611036857.7455978,
-        "total_earnings": 88303999431.92288,
-        "weighted_workers": 2294595.121573592
+        "records": 1840,
+        "revenue_change": -771359574.905076,
+        "second_order": 500328423.30527854,
+        "social_loss": 1359785588.9637132,
+        "total_earnings": 74495642154.51445,
+        "weighted_workers": 2341201.96922569
       },
       {
-        "private_regret": 345971893.94928634,
+        "private_regret": 488134680.7932418,
         "rate_max_exclusive": 0.8,
         "rate_min": 0.7,
-        "records": 368,
-        "revenue_change": -788434566.1681893,
-        "second_order": 248487794.48073953,
-        "social_loss": 1134406460.1174755,
-        "total_earnings": 25901762043.09267,
-        "weighted_workers": 911143.1302062524
+        "records": 887,
+        "revenue_change": -1090080412.8397872,
+        "second_order": 352801762.5434191,
+        "social_loss": 1578215093.6330285,
+        "total_earnings": 37343158452.27956,
+        "weighted_workers": 1099953.6583279297
       },
       {
-        "private_regret": 219703177.0799117,
+        "private_regret": 264791110.88521942,
         "rate_max_exclusive": 0.9,
         "rate_min": 0.8,
-        "records": 147,
-        "revenue_change": -858618834.7672989,
-        "second_order": 159774010.42633215,
-        "social_loss": 1078322011.8472104,
-        "total_earnings": 10381827484.995998,
-        "weighted_workers": 400279.2250298998
+        "records": 324,
+        "revenue_change": -1082477147.5942361,
+        "second_order": 198298499.8013366,
+        "social_loss": 1347268258.4794555,
+        "total_earnings": 12283450972.439423,
+        "weighted_workers": 389169.35977618396
       },
       {
-        "private_regret": 114217025.92292759,
+        "private_regret": 171612235.37063515,
         "rate_max_exclusive": 1.0,
         "rate_min": 0.9,
-        "records": 104,
-        "revenue_change": -478499976.86736715,
-        "second_order": 502632174.7092847,
-        "social_loss": 592717002.7902948,
-        "total_earnings": 4436327625.801451,
-        "weighted_workers": 165938.20986120132
+        "records": 155,
+        "revenue_change": -903273370.1728319,
+        "second_order": 602142715.8777173,
+        "social_loss": 1074885605.543467,
+        "total_earnings": 6730229647.36784,
+        "weighted_workers": 215477.0214161873
       },
       {
         "rate_max_exclusive": null,
         "rate_min": 1.0,
-        "records": 428,
-        "total_earnings": 19878209593.665268,
-        "weighted_workers": 699442.5416932168
+        "records": 490,
+        "total_earnings": 23975715046.19823,
+        "weighted_workers": 620053.3838436343
       }
     ],
     "mtr_percentiles": {
       "all_records": {
-        "p10": 0.14129429709681546,
-        "p25": 0.2221751109157733,
-        "p50": 0.279006990794358,
-        "p75": 0.36052028633389144,
-        "p90": 0.4326768111736748
+        "p10": 0.17605736817477202,
+        "p25": 0.22790506733811428,
+        "p50": 0.2964983689847182,
+        "p75": 0.3675072898607111,
+        "p90": 0.44110059495120924
       },
       "in_domain": {
-        "p10": 0.1753243932306189,
-        "p25": 0.2260694472793922,
-        "p50": 0.2851301843852001,
-        "p75": 0.3613643168302617,
-        "p90": 0.43159929012330966
+        "p10": 0.18269003923480862,
+        "p25": 0.23188299027586726,
+        "p50": 0.2965002902684655,
+        "p75": 0.367696576009229,
+        "p90": 0.4400259405631457
       }
     },
     "representative_worker": {
-      "mean_earnings": 65551.16350713544,
-      "mean_marginal_rate": 0.2965750092282935,
+      "mean_earnings": 67954.81033451007,
+      "mean_marginal_rate": 0.3059581303465787,
       "second_order": {
-        "at_means": 35308368769.4345,
-        "covariance": -1513270590.3174314,
-        "population": 39309974559.03963,
-        "rate_dispersion": 5514876379.922553
+        "at_means": 37306310619.68512,
+        "covariance": 1177541815.7821846,
+        "population": 41397621855.052124,
+        "rate_dispersion": 2913769419.5848145
       },
       "social_loss": {
-        "at_means": 46544527838.97849,
-        "covariance": 3218426225.0195775,
-        "population": 58811133493.127106,
-        "rate_dispersion": 9048179429.12904
+        "at_means": 49726378948.78831,
+        "covariance": 1438889644.820084,
+        "population": 62962391552.8589,
+        "rate_dispersion": 11797122959.250507
       },
-      "weighted_workers": 159466185.7107607
+      "weighted_workers": 160361951.2436173
+    },
+    "self_employment": {
+      "earnings": 748516048617.0227,
+      "private_regret": 3086453382.9127417,
+      "revenue_change": -1819125333.913741,
+      "social_loss": 4905578716.826483
     },
     "sensitivity": [
       {
         "elasticity": 0.25,
-        "private_regret": 13356351133.801353,
-        "revenue_change": -7385949055.685458,
-        "second_order": 13235681669.710314,
-        "social_loss": 20742300189.486813,
+        "private_regret": 14109846224.852942,
+        "revenue_change": -8330690213.099678,
+        "second_order": 13938593217.189266,
+        "social_loss": 22440536437.952618,
         "std_error": 0.08
       },
       {
         "elasticity": 0.25,
-        "private_regret": 30560319926.612404,
-        "revenue_change": -16712624453.733635,
-        "second_order": 29780283756.8482,
-        "social_loss": 47272944380.34603,
+        "private_regret": 32301649891.23477,
+        "revenue_change": -18527245594.41651,
+        "second_order": 31361834738.675846,
+        "social_loss": 50828895485.651276,
         "std_error": 0.12
       },
       {
         "elasticity": 0.25,
-        "private_regret": 48694167910.07982,
-        "revenue_change": -27382738467.52484,
-        "second_order": 46531693370.07532,
-        "social_loss": 76076906377.60466,
+        "private_regret": 51494020406.08837,
+        "revenue_change": -30032894741.9537,
+        "second_order": 49002866779.181,
+        "social_loss": 81526915148.04208,
         "std_error": 0.15
       },
       {
         "elasticity": 0.33,
-        "private_regret": 17552465679.268116,
-        "revenue_change": -8263750596.700054,
-        "second_order": 17471099804.017616,
-        "social_loss": 25816216275.96817,
+        "private_regret": 18528112040.007607,
+        "revenue_change": -9263103585.485115,
+        "second_order": 18398943046.68983,
+        "social_loss": 27791215625.49272,
         "std_error": 0.08
       },
       {
         "elasticity": 0.33,
-        "private_regret": 39938629735.34322,
-        "revenue_change": -18872503757.783875,
-        "second_order": 39309974559.03963,
-        "social_loss": 58811133493.127106,
+        "private_regret": 42183654478.595566,
+        "revenue_change": -20778737074.263336,
+        "second_order": 41397621855.05212,
+        "social_loss": 62962391552.8589,
         "std_error": 0.12
       },
       {
         "elasticity": 0.33,
-        "private_regret": 63130895458.218765,
-        "revenue_change": -30954025424.654236,
-        "second_order": 61421835248.49942,
-        "social_loss": 94084920882.87299,
+        "private_regret": 66713933841.220726,
+        "revenue_change": -33743613622.497658,
+        "second_order": 64683784148.51893,
+        "social_loss": 100457547463.71838,
         "std_error": 0.15
       },
       {
         "elasticity": 0.5,
-        "private_regret": 26416282914.0826,
-        "revenue_change": -8514870161.184953,
-        "second_order": 26471363339.420628,
-        "social_loss": 34931153075.26755,
+        "private_regret": 27861050160.14726,
+        "revenue_change": -9493523060.32962,
+        "second_order": 27877186434.378532,
+        "social_loss": 37354573220.47688,
         "std_error": 0.08
       },
       {
         "elasticity": 0.5,
-        "private_regret": 59554316570.92595,
-        "revenue_change": -19897579077.58335,
-        "second_order": 59560567513.6964,
-        "social_loss": 79451895648.5093,
+        "private_regret": 62854040400.80113,
+        "revenue_change": -21717419858.94139,
+        "second_order": 62723669477.35169,
+        "social_loss": 84571460259.74252,
         "std_error": 0.12
       },
       {
         "elasticity": 0.5,
-        "private_regret": 92970336994.05267,
-        "revenue_change": -32972141911.038857,
-        "second_order": 93063386740.15063,
-        "social_loss": 125942478905.09152,
+        "private_regret": 98174463903.09671,
+        "revenue_change": -35629464837.54137,
+        "second_order": 98005733558.362,
+        "social_loss": 133803928740.63809,
         "std_error": 0.15
       }
     ]

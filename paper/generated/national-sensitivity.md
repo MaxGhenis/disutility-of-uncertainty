@@ -2,8 +2,8 @@
 
 | Elasticity | SD 8 pp | SD 12 pp | SD 15 pp |
 |---|---:|---:|---:|
-| 0.25 | 20.7 | 47.3 | 76.1 |
-| 0.33 | 25.8 | 58.8 | 94.1 |
-| 0.50 | 34.9 | 79.5 | 125.9 |
+| 0.25 | 22.4 | 50.8 | 81.5 |
+| 0.33 | 27.8 | 63.0 | 100.5 |
+| 0.50 | 37.4 | 84.6 | 133.8 |
 
 : Conditional national social loss in billions of dollars per year across assumed elasticities and mean-zero latent error dispersions. These are scenario variations, not confidence bounds. {#tbl-national-sensitivity}
