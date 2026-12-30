@@ -209,3 +209,40 @@ def test_national_summary_is_additive_and_follows_into_paper(results):
         if line.startswith("| ") and line[2].isdigit()
     ]
     assert sum(shares) == pytest.approx(100, abs=0.3)
+
+
+def test_optional_national_beliefs(results, monkeypatch):
+    from taxuncertainty import pipeline
+    from taxuncertainty.analysis import national
+
+    artifact = national.load_national_estimate()
+    monkeypatch.setattr(pipeline, "load_national_estimate", lambda: artifact)
+    path = "generated/national-beliefs.md"
+    for key in ("belief_scenarios", "break_even_bias"):
+        artifact.pop(key, None)
+    legacy = dict(results, national_estimate=pipeline._national_summary())
+    output = paper_artifacts(legacy)
+    assert path not in output
+    assert "national_break_even_pp" not in output["_variables.yml"]
+    assert "national_bias_" not in output["_variables.yml"]
+
+    records = national.PersonRecords([50000], [0.3], [1e7])
+    estimate = national.national_estimate(records)
+    for key in ("belief_scenarios", "break_even_bias"):
+        artifact[key] = estimate[key]
+    output = paper_artifacts(
+        dict(results, national_estimate=pipeline._national_summary())
+    )
+    assert "{#tbl-national-beliefs}" in output[path]
+    assert "negative loss is a gain" in output[path]
+    assert "need not be attained together" in output[path]
+    assert "monetary choices" in output[path]
+    numbers = json.loads(output["_variables.yml"])
+    mean = estimate["break_even_bias"]["mean_error"]
+    assert numbers["national_break_even_pp"] == f"{100 * mean:.2f}"
+    for sign, index in (("minus", 1), ("plus", 4)):
+        row = estimate["belief_scenarios"][index]
+        for field in national.OUTCOMES:
+            key = f"national_bias_{sign}_3_{field}_bn"
+            assert numbers[key] == f"{row[field] / 1e9:,.1f}"
+            assert numbers[key] in output[path]

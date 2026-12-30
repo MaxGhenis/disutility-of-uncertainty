@@ -166,6 +166,9 @@ def _national_summary():
         "sensitivity",
     ):
         summary[key] = artifact[key]
+    if "belief_scenarios" in artifact and "break_even_bias" in artifact:
+        for key in ("belief_scenarios", "break_even_bias"):
+            summary[key] = artifact[key]
     return summary
 
 
@@ -720,7 +723,19 @@ def _national_numbers(results):
     business_scale = (
         build_notes["self_employment_target"] / nat["net_self_employment_income"]
     )
+    belief_numbers = {}
+    if "belief_scenarios" in nat and "break_even_bias" in nat:
+        belief_numbers["national_break_even_pp"] = (
+            f'{100 * nat["break_even_bias"]["mean_error"]:.2f}'
+        )
+        for row in nat["belief_scenarios"]:
+            if row["rmse"] == 0.12 and abs(row["mean_error"]) == 0.03:
+                sign = "minus" if row["mean_error"] < 0 else "plus"
+                for field in ("private_regret", "revenue_change", "social_loss"):
+                    key = f"national_bias_{sign}_3_{field}_bn"
+                    belief_numbers[key] = _billions(row[field])
     return {
+        **belief_numbers,
         "national_policyengine": versions["policyengine"],
         "national_policyengine_us": versions["policyengine-us"],
         "national_policyengine_core": versions["policyengine-core"],
@@ -902,12 +917,44 @@ def _national_tables(results, money):
         "Error of the interior approximation, in percent of exact expected private regret; negative values understate. Perceived rates are censored to [0, 1], so the latent second moment overstates realized errors at low rates.",
         "tbl-approximation-grid",
     )
-    return {
+    tables = {
         "generated/national-quintiles.md": quintiles,
         "generated/national-bands.md": bands,
         "generated/national-sensitivity.md": sensitivity,
         "generated/approximation-grid.md": accuracy,
     }
+    if "belief_scenarios" in nat and "break_even_bias" in nat:
+        versions = nat["package_versions"]
+        run = datetime.fromisoformat(nat["microdata_extracted_at_utc"])
+        tables["generated/national-beliefs.md"] = _table(
+            [
+                "Mean (pp)",
+                "SD (pp)",
+                "RMSE (pp)",
+                "Private loss",
+                "Revenue change",
+                "Social loss",
+            ],
+            [
+                [f"{100 * row[k]:.2f}" for k in ("mean_error", "std_error", "rmse")]
+                + [
+                    _billions(row[k])
+                    for k in ("private_regret", "revenue_change", "social_loss")
+                ]
+                for row in nat["belief_scenarios"]
+            ],
+            "Annual national totals in billions of dollars for rates in [0, 1), "
+            f'assuming elasticity {nat["assumptions"]["elasticity"]}, normal latent '
+            "errors, perceived rates censored to [0, 1] and full revenue rebates. "
+            "A negative loss is a gain. The first six rows hold RMSE at 12 points. "
+            "The last two pair marginal bounds from a Study 2 experiment on monetary "
+            "choices. The mean and RMSE bounds need not be attained together. "
+            f'PolicyEngine {versions["policyengine"]}, policyengine-us {versions["policyengine-us"]}, '
+            f'policyengine-core {versions["policyengine-core"]}, build {nat["dataset"]["build_id"]}, '
+            f"run {run.day} {run:%B %Y}.",
+            "tbl-national-beliefs",
+        )
+    return tables
 
 
 def generate_figures(results, paper_dir):
