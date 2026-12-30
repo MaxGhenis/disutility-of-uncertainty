@@ -758,3 +758,77 @@ class TestExtraction:
         output.write_text(json.dumps(artifact))
         with pytest.raises(ValueError, match="certified"):
             load_national_estimate(output)
+
+    @pytest.mark.parametrize(
+        "field",
+        [
+            "runtime_dataset_sha256",
+            "certified_data_build_id",
+            "runtime_dataset_uri",
+            "missing_time",
+            "invalid_time",
+        ],
+    )
+    def test_cache_identity_and_time(self, fake_simulation, tmp_path, field):
+        cache = tmp_path / "records.npz"
+        national.extract_person_records(2024, cache)
+        national.extract_person_records(2024, cache)
+        assert len(fake_simulation) == 1
+        sidecar = tmp_path / "records.npz.bundle.json"
+        bundle = json.loads(sidecar.read_text())
+        if field == "missing_time":
+            del bundle["cache"]["extracted_at_utc"]
+        elif field == "invalid_time":
+            bundle["cache"]["extracted_at_utc"] = "yesterday"
+        else:
+            bundle[field] = "different"
+        sidecar.write_text(json.dumps(bundle))
+        with pytest.raises(ValueError, match="records.npz"):
+            national.extract_person_records(2024, cache)
+
+
+def test_quintile_boundaries():
+    for earnings, weights in [
+        ([1, 2, 3, 4, 5], [3, 1, 1, 1, 4]),
+        ([1, 1, 2, 3, 4, 5], [1, 2, 1, 1, 1, 4]),
+    ]:
+        records = PersonRecords(earnings, np.full(len(weights), 0.2), weights)
+        rows = national_estimate(records)["quintiles"]
+        assert [r["weighted_workers"] for r in rows] == [2.0] * 5
+        assert [r["total_earnings"] for r in rows] == [
+            2.0000,
+            3.0000,
+            7.0000,
+            10.0000,
+            10.0000,
+        ]
+
+
+@given(in_domain_populations())
+@settings(max_examples=25, deadline=None)
+def test_fractional_quintiles(records):
+    if not records.weight.any():
+        return
+    estimate = national_estimate(records)
+    rows = estimate["quintiles"]
+    for row in rows:
+        assert row["weighted_workers"] == pytest.approx(records.weight.sum() / 5)
+    for name in ("weighted_workers", "total_earnings", *FIELDS):
+        assert sum(r[name] for r in rows) == pytest.approx(estimate["totals"][name])
+    split = PersonRecords(
+        np.repeat(records.earnings, 2),
+        np.repeat(records.marginal_tax_rate, 2),
+        np.repeat(records.weight / 2, 2),
+    )
+    for other in (records.subset(slice(None, None, -1)), split):
+        for row, changed in zip(rows, national_estimate(other)["quintiles"]):
+            assert changed == pytest.approx(row)
+
+
+def test_import_without_resource(monkeypatch):
+    import runpy
+    import sys
+
+    monkeypatch.setitem(sys.modules, "resource", None)
+    monkeypatch.delitem(sys.modules, national.__name__)
+    runpy.run_module(national.__name__)
