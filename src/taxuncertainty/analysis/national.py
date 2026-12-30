@@ -50,7 +50,6 @@ import gc
 import hashlib
 import json
 import multiprocessing
-import resource
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
@@ -687,6 +686,10 @@ def _simulate_part(year, households, adults):
         # SSI can then read a different spouse than in the full population.
         raise ValueError("a part needs more than one marital unit")
     part = marginal_rates(sim, year, adults)
+    try:
+        import resource
+    except ImportError:
+        return part
     unit = 2**20 if sys.platform == "darwin" else 2**10
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / unit
     print(f"peak resident memory {peak:,.0f} MB", file=sys.stderr, flush=True)
