@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from taxuncertainty.models.beliefs import NormalBeliefs
+from taxuncertainty.models.beliefs import NormalBeliefs, _cdf, _legendre
 from taxuncertainty.models.labor import optimal_hours
 from taxuncertainty.models.preferences import QuasilinearIsoelastic
 
@@ -35,6 +35,59 @@ class WorkerOutcome:
     realized_mean_error: float
     realized_std_error: float
     realized_rmse: float
+
+
+def unit_outcomes(rates, eps, beliefs):
+    """Batch evaluate_worker at wage 1 and psi = 1 - rate.
+
+    For the national scenarios the entire [0, 1] interval fits within
+    twelve standard deviations. Each row then has exactly two atoms and
+    one continuous interval ending at the zero-hours corner.
+    """
+    center = rates + beliefs.mean_error
+    sd = beliefs.std_error
+    if (
+        beliefs.lower_bound != 0
+        or beliefs.upper_bound != 1
+        or sd <= 0
+        or np.any(center > 12 * sd)
+        or np.any(1 - center > 12 * sd)
+        or np.any(rates >= 1)
+        or eps <= 0
+    ):
+        raise ValueError("expected bounded single-interval national quadrature")
+    nodes, weights = _legendre(256)
+    unit = (nodes + 1) / 2
+    regret = np.empty_like(rates, dtype=float)
+    revenue = np.empty_like(regret)
+    exponent = 1 + 1 / eps
+    # Limit working memory independently of the number of distinct rates.
+    for start in range(0, len(rates), 512):
+        batch = slice(start, start + 512)
+        c = center[batch, None]
+        lower, upper = -c / sd, (1 - c) / sd
+        span = upper - lower
+        z = upper - span * unit**4
+        density = np.exp(-0.5 * z**2) / np.sqrt(2 * np.pi)
+        probability = np.empty((len(c), len(unit) + 2))
+        probability[:, 0] = [_cdf(x) for x in lower[:, 0]]
+        probability[:, 1] = [_cdf(-x) for x in upper[:, 0]]
+        probability[:, 2:] = weights * (2 * span * unit**3) * density
+        probability /= probability.sum(axis=1, keepdims=True)
+        perceived = np.empty_like(probability)
+        perceived[:, :2] = (0, 1)
+        perceived[:, 2:] = beliefs.clip(c + sd * z)
+        psi = 1 - rates[batch, None]
+        hours = ((1 - perceived) / psi) ** eps
+        utility = psi * hours - psi * hours**exponent / exponent
+        loss = np.maximum(0, (psi - psi / exponent) - utility)
+        regret[batch] = np.vecdot(probability, loss)
+        revenue[batch] = rates[batch] * (np.vecdot(probability, hours) - 1)
+    return {
+        "private_regret": regret,
+        "revenue_change": revenue,
+        "social_loss": regret - revenue,
+    }
 
 
 def evaluate_worker(

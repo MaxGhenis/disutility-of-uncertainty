@@ -754,3 +754,95 @@ class TestExtraction:
         output.write_text(json.dumps(artifact))
         with pytest.raises(ValueError, match="certified"):
             load_national_estimate(output)
+
+
+ordinary = populations(
+    min_size=2, max_size=8, rates=[0.1, 0.25, 0.3, 0.45, 0.6]
+).filter(lambda r: r.weight.any())
+
+
+@given(ordinary)
+@settings(max_examples=20, deadline=None)
+def test_belief_accounting(records):
+    estimate = national_estimate(records)
+    rows = estimate["belief_scenarios"]
+    bounds = national.load_replication()["study2"]["interval_bounds"]["author"]
+    expected = [(m, 0.12) for m in (-0.06, -0.03, -0.01, 0, 0.03, 0.06)]
+    expected.extend(zip(bounds["bias"], bounds["rmse"]))
+    assert [(r["mean_error"], r["rmse"]) for r in rows] == expected
+    for row in rows:
+        assert row["private_regret"] >= 0
+        assert row["social_loss"] == pytest.approx(
+            row["private_regret"] - row["revenue_change"], rel=1e-12
+        )
+        if row["mean_error"] == 0:
+            for name in FIELDS:
+                assert row[name] == estimate["totals"][name]
+
+
+def direct_outcomes(records, mean, rmse):
+    beliefs = NormalBeliefs(mean, np.sqrt(rmse**2 - mean**2))
+    totals = dict.fromkeys(OUTCOMES, 0.0)
+    for rate, earnings, weight in zip(
+        records.marginal_tax_rate, records.earnings, records.weight
+    ):
+        if 0 <= rate < 1:
+            prefs = QuasilinearIsoelastic(1 - rate, 0.33)
+            worker = evaluate_worker(1.0, rate, prefs, beliefs)
+            for name in OUTCOMES:
+                totals[name] += weight * earnings * getattr(worker, name)
+    return totals
+
+
+@given(ordinary)
+@settings(max_examples=20, deadline=None)
+def test_belief_direct_sum(records):
+    mixed = PersonRecords(
+        np.r_[records.earnings, 100, 200],
+        np.r_[records.marginal_tax_rate, -0.1, 1.0],
+        np.r_[records.weight, 100, 200],
+    )
+    for row in national_estimate(mixed)["belief_scenarios"]:
+        mean, rmse = row["mean_error"], row["rmse"]
+        assert np.hypot(mean, row["std_error"]) == pytest.approx(rmse, rel=1e-12)
+        expected = direct_outcomes(mixed, mean, rmse)
+        for name in OUTCOMES:
+            assert row[name] == pytest.approx(expected[name], rel=1e-12)
+
+
+@given(ordinary)
+@settings(max_examples=25, deadline=None)
+def test_break_even_root(records):
+    root = national.break_even_bias(records)
+    mean = root["mean_error"]
+    assert root["bracket"][0] < mean < 0
+    assert abs(direct_outcomes(records, mean, 0.12)["social_loss"]) <= root["tolerance"]
+    for order, divisor in (
+        (np.arange(len(records.weight))[::-1], 1),
+        (np.repeat(np.arange(len(records.weight)), 2), 2),
+    ):
+        changed = PersonRecords(
+            records.earnings[order],
+            records.marginal_tax_rate[order],
+            records.weight[order] / divisor,
+        )
+        assert national.break_even_bias(changed)["mean_error"] == mean
+
+
+def test_break_even_requires_crossing():
+    with pytest.raises(ValueError, match="does not change sign"):
+        national.break_even_bias(PersonRecords([1], [0.3], [1]), (0, 0.05))
+
+
+@given(
+    st.lists(st.floats(0, 0.999999, **finite), min_size=1, max_size=20),
+    st.sampled_from([-0.06, -0.03, -0.01, 0, 0.03, 0.06]),
+    st.sampled_from([0.25, 0.33, 0.5]),
+)
+@settings(max_examples=50, deadline=None)
+def test_batched_worker_matches_scalar(rates, mean, eps):
+    beliefs = national.beliefs_with_rmse(mean)
+    actual = national.unit_outcomes(np.array(rates), eps, beliefs)
+    expected = per_dollar_outcomes(rates, eps, lambda rate: beliefs)
+    for name in OUTCOMES:
+        np.testing.assert_allclose(actual[name], expected[name], rtol=1e-12, atol=0)

@@ -60,8 +60,9 @@ from typing import Any
 
 import numpy as np
 
-from taxuncertainty.analysis.calibration import Illustration
-from taxuncertainty.models.accounting import evaluate_worker
+from taxuncertainty.analysis.calibration import Illustration, beliefs_with_rmse
+from taxuncertainty.analysis.rjt_replication import load_replication
+from taxuncertainty.models.accounting import evaluate_worker, unit_outcomes
 from taxuncertainty.models.beliefs import NormalBeliefs
 from taxuncertainty.models.preferences import QuasilinearIsoelastic
 
@@ -255,17 +256,37 @@ def _representative(records, per_dollar, at_mean, name):
     }
 
 
-def default_beliefs(std_error):
-    """The note's belief model: mean-zero errors censored to [0, 1]."""
-    return lambda rate: NormalBeliefs(0.0, std_error)
+def default_beliefs(std_error, mean_error=0.0):
+    """Normal errors with perceived rates censored to [0, 1]."""
+    return lambda rate: NormalBeliefs(mean_error, std_error)
 
 
-def subsidy_beliefs(std_error):
+def subsidy_beliefs(std_error, mean_error=0.0):
     """Sensitivity: no lower perceived-rate bound for anyone, so subsidies fit."""
-    return lambda rate: NormalBeliefs(0.0, std_error, lower_bound=None)
+    return lambda rate: NormalBeliefs(mean_error, std_error, lower_bound=None)
 
 
-def aggregate(records, elasticity, std_error):
+def _main_outcomes(rates, elasticity, beliefs):
+    unique, inverse = np.unique(rates, return_inverse=True)
+    center = unique + beliefs.mean_error
+    limit = 12 * beliefs.std_error
+    batch = (center <= limit) & (1 - center <= limit)
+    if not hasattr(np, "vecdot"):
+        batch[:] = False
+    table = {name: np.empty(len(unique)) for name in OUTCOMES}
+    if batch.any():
+        values = unit_outcomes(unique[batch], elasticity, beliefs)
+        for name in OUTCOMES:
+            table[name][batch] = values[name]
+    if not batch.all():
+        values = per_dollar_outcomes(unique[~batch], elasticity, lambda rate: beliefs)
+        for name in OUTCOMES:
+            table[name][~batch] = values[name]
+    table["second_order"] = 0.5 * elasticity * beliefs.latent_rmse**2 / (1 - unique)
+    return {name: values[inverse] for name, values in table.items()}
+
+
+def aggregate(records, elasticity, std_error, mean_error=0.0):
     """Aggregate per-person exact outcomes for one set of assumptions.
 
     Records with ``0 <= rate < 1`` form the main estimate under the note's
@@ -276,13 +297,13 @@ def aggregate(records, elasticity, std_error):
     rates = records.marginal_tax_rate
     in_domain = (rates >= 0) & (rates < 1)
     main = records.subset(in_domain)
-    per_dollar = per_dollar_outcomes(
-        main.marginal_tax_rate, elasticity, default_beliefs(std_error)
+    per_dollar = _main_outcomes(
+        main.marginal_tax_rate, elasticity, NormalBeliefs(mean_error, std_error)
     )
     below_one = rates < 1
     inclusive = records.subset(below_one)
     inclusive_per_dollar = per_dollar_outcomes(
-        inclusive.marginal_tax_rate, elasticity, subsidy_beliefs(std_error)
+        inclusive.marginal_tax_rate, elasticity, subsidy_beliefs(std_error, mean_error)
     )
     return (
         main,
@@ -290,6 +311,76 @@ def aggregate(records, elasticity, std_error):
         _sums(main, per_dollar),
         _sums(inclusive, inclusive_per_dollar),
     )
+
+
+def belief_scenarios(main, elasticity, std_error, totals):
+    """Fixed-RMSE scenarios followed by the two marginal Study 2 corners."""
+    bounds = load_replication()["study2"]["interval_bounds"]["author"]
+    pairs = [(m, 0.12) for m in (-0.06, -0.03, -0.01, 0.0, 0.03, 0.06)]
+    pairs.extend(zip(bounds["bias"], bounds["rmse"], strict=True))
+    rows = []
+    for mean, rmse in pairs:
+        beliefs = beliefs_with_rmse(mean, rmse)
+        row = totals
+        if mean != 0 or rmse != std_error:
+            row = _sums(
+                main, _main_outcomes(main.marginal_tax_rate, elasticity, beliefs)
+            )
+        rows.append(
+            {
+                "elasticity": elasticity,
+                "mean_error": mean,
+                "std_error": beliefs.std_error,
+                "rmse": rmse,
+                **{k: row[k] for k in (*OUTCOMES, "second_order")},
+            }
+        )
+    return rows
+
+
+def break_even_bias(records, bracket=(-0.12, 0.0)):
+    """Bisect exact aggregate loss to one part per trillion of earnings.
+
+    At the lower default endpoint beliefs are deterministic. A population
+    with only zero rates can break even exactly at that endpoint.
+    """
+    rates = records.marginal_tax_rate
+    keep = (rates >= 0) & (rates < 1) & (records.weight > 0)
+    if not keep.any():
+        raise ValueError("no positive-weight records with rates in [0, 1)")
+    unique, inverse = np.unique(rates[keep], return_inverse=True)
+    dollars = np.bincount(
+        inverse, weights=records.weight[keep] * records.earnings[keep]
+    )
+    tolerance = float(dollars.sum()) * 1e-12
+
+    def loss(mean):
+        beliefs = beliefs_with_rmse(mean, 0.12)
+        values = _main_outcomes(unique, 0.33, beliefs)
+        return float(np.sum(dollars * values["social_loss"]))
+
+    lo, hi = bracket
+    left, right = loss(lo), loss(hi)
+    if lo >= hi or (left != 0 and right != 0 and (left < 0) == (right < 0)):
+        raise ValueError(f"social loss does not change sign in bracket {bracket}")
+    mean, residual = (lo, left) if left == 0 else (hi, right)
+    for _ in range(64):
+        if abs(residual) <= tolerance:
+            return {
+                "mean_error": mean,
+                "elasticity": 0.33,
+                "rmse": 0.12,
+                "bracket": list(bracket),
+                "tolerance": tolerance,
+                "social_loss": residual,
+            }
+        mean = (lo + hi) / 2
+        residual = loss(mean)
+        if (residual < 0) == (left < 0):
+            lo = mean
+        else:
+            hi = mean
+    raise ValueError("break-even social loss did not converge within tolerance")
 
 
 def national_estimate(records, elasticity=None, std_error=None):
@@ -393,9 +484,7 @@ def national_estimate(records, elasticity=None, std_error=None):
             else:
                 row = _sums(
                     main,
-                    per_dollar_outcomes(
-                        main.marginal_tax_rate, eps, default_beliefs(sd)
-                    ),
+                    _main_outcomes(main.marginal_tax_rate, eps, NormalBeliefs(0, sd)),
                 )
             sensitivity.append(
                 {
@@ -448,6 +537,8 @@ def national_estimate(records, elasticity=None, std_error=None):
         "representative_worker": representative,
         "self_employment": self_employment,
         "sensitivity": sensitivity,
+        "belief_scenarios": belief_scenarios(main, elasticity, std_error, totals),
+        "break_even_bias": break_even_bias(main),
     }
 
 
